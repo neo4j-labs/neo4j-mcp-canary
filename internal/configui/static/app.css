@@ -245,3 +245,9 @@ dialog textarea, dialog input[type=file] { margin: 12px 0; }
   .srow { grid-template-columns: minmax(0, 1fr); }
 }
 .nav > * { flex: none; }
+
+.banner { display: flex; gap: 16px; align-items: flex-start; padding: 12px 16px; margin-bottom: 16px; border-radius: var(--radius-lg, 8px); background: var(--primary-bg-weak, #e8f1ff); border: 1px solid var(--border-weak, #ccc); }
+.banner[hidden] { display: none; }
+.banner .grow { flex: 1; min-width: 0; }
+.banner p { margin-top: 4px; }
+@media (max-width: 760px) { .banner { flex-direction: column; } }
