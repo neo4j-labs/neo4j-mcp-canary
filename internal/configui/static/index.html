@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Neo4j MCP server configuration</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip" href="#form">Skip to settings</a>
+<header class="topbar">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8.6 10.6 15.4 7.4M8.6 13.4l6.8 3.2" fill="none" stroke-width="1.6"/></svg>
+    <div>
+      <h1>MCP server configuration</h1>
+      <p class="sub">Choose settings and custom tools, then review and export as a config file, environment variables or flags.</p>
+    </div>
+  </div>
+  <div class="search">
+    <label class="sr" for="search">Search settings</label>
+    <input id="search" type="search" placeholder="Search settings, env vars, flags…" autocomplete="off">
+  </div>
+  <div class="actions">
+    <button type="button" class="btn ghost" id="import-btn">Import file</button>
+    <button type="button" class="btn ghost" id="reset-all">Reset all</button>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="nav" id="nav" aria-label="Sections"></nav>
+  <main class="form" id="form" tabindex="-1">
+    <div class="form" id="groups"></div>
+
+    <section class="section" id="sec-custom" aria-labelledby="sec-custom-h">
+      <header>
+        <div class="grow">
+          <h2 id="sec-custom-h">Custom tools</h2>
+          <p>Fixed Cypher statements the model can call by name. Saved in the config file only.</p>
+        </div>
+        <span class="tag" id="ct-tag" hidden></span>
+      </header>
+      <div class="fields" id="ct-body"></div>
+    </section>
+
+    <section class="section" id="sec-review" aria-labelledby="sec-review-h">
+      <header>
+        <div class="grow">
+          <h2 id="sec-review-h">Review &amp; export</h2>
+          <p>Check the result, then copy it or download it.</p>
+        </div>
+      </header>
+      <div class="fields review">
+        <div id="status" class="status" role="status" aria-live="polite"></div>
+        <div class="tabs" role="tablist" id="tabs"></div>
+        <p class="hint" id="usage"></p>
+        <pre id="preview" class="preview" tabindex="0"></pre>
+        <div class="out-actions">
+          <button type="button" class="btn primary" id="copy">Copy</button>
+          <button type="button" class="btn" id="download">Download</button>
+          <label class="check"><input type="checkbox" id="mask" checked> Hide secrets on screen</label>
+          <label class="check"><input type="checkbox" id="defaults"> Include defaults</label>
+        </div>
+        <p class="hint" id="secret-note" hidden>Copied and downloaded output contains your real secret values.</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog id="import-dlg" aria-labelledby="import-title">
+  <form method="dialog">
+    <h2 id="import-title">Import a config file</h2>
+    <p class="hint">Paste the contents of an existing YAML or JSON config file, or choose one. It is read in your browser and not uploaded.</p>
+    <input type="file" id="import-file" accept=".yaml,.yml,.json">
+    <label class="sr" for="import-text">Config file contents</label>
+    <textarea id="import-text" rows="10" spellcheck="false" placeholder="neo4j_uri: bolt://localhost:7687"></textarea>
+    <p class="hint err-text" id="import-msg" role="alert"></p>
+    <div class="dlg-actions">
+      <button type="button" class="btn" id="import-cancel">Cancel</button>
+      <button type="button" class="btn primary" id="import-go">Import</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="settings-dlg" aria-labelledby="settings-title">
+  <h2 id="settings-title">Settings</h2>
+  <p class="hint">Saved in this browser. Nothing here is sent to the server, and no connection settings or secrets are stored.</p>
+  <div id="settings-body"></div>
+  <div class="dlg-actions"><button type="button" class="btn primary" id="settings-done">Done</button></div>
+</dialog>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

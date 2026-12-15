@@ -21,6 +21,7 @@ import (
 	"github.com/neo4j-labs/neo4j-mcp-canary/internal/analytics"
 	"github.com/neo4j-labs/neo4j-mcp-canary/internal/auth"
 	"github.com/neo4j-labs/neo4j-mcp-canary/internal/config"
+	"github.com/neo4j-labs/neo4j-mcp-canary/internal/configui"
 	"github.com/neo4j-labs/neo4j-mcp-canary/internal/database"
 	"github.com/neo4j-labs/neo4j-mcp-canary/internal/eventing"
 	"github.com/neo4j-labs/neo4j-mcp-canary/internal/mcpsdk"
@@ -273,6 +274,10 @@ func (s *Neo4jMCPServer) StartHTTPServer() error {
 		handler = s.chainMiddleware(allowedOrigins, mcpServerHTTP)
 	}
 
+	if s.config.ConfigUIEnabled {
+		handler = s.withConfigUI(handler)
+	}
+
 	// Wrap handler with middleware and create HTTP server
 	s.httpServer = &http.Server{
 		Addr:    addr,
@@ -337,6 +342,29 @@ func (s *Neo4jMCPServer) StartHTTPServer() error {
 		// Server was stopped via Stop() method
 		return nil
 	}
+}
+
+// withConfigUI mounts the configuration web UI next to the MCP routes. It is
+// kept outside the MCP middleware chain on purpose: the UI serves only static
+// assets and the settings schema, so it needs none of the MCP auth, CORS or
+// path rules.
+func (s *Neo4jMCPServer) withConfigUI(mcpHandler http.Handler) http.Handler {
+	deps := s.buildToolDependencies()
+	var toolList []configui.ToolInfo
+	for _, d := range s.builtinToolsDefs(deps) {
+		toolList = append(toolList, configui.ToolInfo{
+			Name: d.definition.Tool.Name, Title: d.Label(), Category: string(d.Category), ReadOnly: d.readonly,
+		})
+	}
+	ui := configui.Handler(toolList, s.config.CustomTools)
+
+	mux := http.NewServeMux()
+	mux.Handle(configui.BasePath, ui)
+	mux.Handle(configui.BasePath+"/", ui)
+	mux.Handle("/", mcpHandler)
+
+	slog.Info("Configuration UI enabled", "path", configui.BasePath)
+	return mux
 }
 
 // buildMultiInstanceHandler registers one route per configured Neo4j
