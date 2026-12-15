@@ -1167,3 +1167,23 @@ func TestValidate_ConfigUIAloneImpliesHTTPAndNeedsNoConnection(t *testing.T) {
 		t.Errorf("without the UI the default stays stdio, got %q", off.TransportMode)
 	}
 }
+
+func TestLoadConfig_UIOnlyDefaultsToHighPort(t *testing.T) {
+	t.Setenv("NEO4J_MCP_HTTP_CONFIG_UI", "true")
+	cfg, err := LoadConfig(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HTTPPort != "8080" {
+		t.Errorf("UI-only port = %q, want 8080", cfg.HTTPPort)
+	}
+
+	t.Setenv("NEO4J_URI", "bolt://localhost:7687")
+	cfg, err = LoadConfig(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HTTPPort != "80" {
+		t.Errorf("with a connection the port stays %q, want 80", cfg.HTTPPort)
+	}
+}

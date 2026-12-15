@@ -2,5 +2,5 @@ kind: Changed
 body: >-
   The configuration web UI now starts with just `NEO4J_MCP_HTTP_CONFIG_UI=true`. Enabling it selects the HTTP
   transport when none is set, and when no Neo4j connection is configured the server serves only the UI, with no
-  database connection and no MCP endpoint, so a configuration can be built before credentials exist.
+  database connection and no MCP endpoint, so a configuration can be built before credentials exist. In that UI-only mode the port defaults to 8080.
 time: 2026-12-15T21:00:00.000000+00:00

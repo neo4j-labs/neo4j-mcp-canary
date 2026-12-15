@@ -123,7 +123,7 @@ type Config struct {
 	CypherTimeoutSeconds                        int32         // Context timeout in seconds for read-cypher and write-cypher execution; 0 disables the timeout
 	CypherMaxEstimatedRows                      int32         // EXPLAIN-time estimate threshold above which read-cypher refuses the query; 0 disables the guard
 	TransportMode                               TransportMode // MCP Transport mode (e.g., "stdio", "http")
-	HTTPPort                                    string        // HTTP server port (default: "443" with TLS, "80" without TLS)
+	HTTPPort                                    string        // HTTP server port (default: "443" with TLS, "80" without TLS, "8080" for the UI-only mode)
 	HTTPHost                                    string        // HTTP server host (default: "127.0.0.1")
 	HTTPAllowedOrigins                          string        // Comma-separated list of allowed CORS origins (optional, "*" for all)
 	HTTPTLSEnabled                              bool          // If true, enables TLS/HTTPS for HTTP server (default: false)
