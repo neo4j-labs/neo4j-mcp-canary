@@ -356,7 +356,7 @@ func (s *Neo4jMCPServer) withConfigUI(mcpHandler http.Handler) http.Handler {
 			Name: d.definition.Tool.Name, Title: d.Label(), Category: string(d.Category), ReadOnly: d.readonly,
 		})
 	}
-	ui := configui.Handler(toolList, s.config.CustomTools)
+	ui := configui.Handler(toolList, s.config.CustomTools, s.config)
 
 	mux := http.NewServeMux()
 	mux.Handle(configui.BasePath, ui)

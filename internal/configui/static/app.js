@@ -3,7 +3,7 @@
 
 const PREFS_KEY = 'mcp-config-prefs';
 const DEFAULT_PREFS = { theme: 'system', saveMode: 'download', defaultTab: 'yaml', mask: true, includeDefaults: false,
-  expandAdvanced: false, bin: 'neo4j-mcp-canary', fileBase: 'neo4j-mcp' };
+  expandAdvanced: false, preload: true, bin: 'neo4j-mcp-canary', fileBase: 'neo4j-mcp' };
 const prefs = { ...DEFAULT_PREFS };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem(PREFS_KEY) || '{}')); } catch { /* storage unavailable */ }
 function savePrefs() { try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* storage unavailable */ } }
@@ -322,10 +322,11 @@ function renderForm() {
       const labelEl = f.type === 'tools' || f.type === 'categories' || (f.type === 'enum' && f.options.length <= 3 && !f.allowEmpty)
         ? h('span', { class: 'name', id: 'f-' + f.name + '-l' }, f.label)
         : h('label', { for: 'f-' + f.name, id: 'f-' + f.name + '-l' }, f.label);
+      const secretSet = !!(schema.current && schema.current.secretsSet && schema.current.secretsSet.includes(f.name));
       const row = h('div', { class: 'field', 'data-name': f.name },
         h('div', {}, h('div', { class: 'lbl' }, labelEl, f.required ? h('span', { class: 'tag req' }, 'Required') : null, helpTip(f), dot, reset),
           h('p', { class: 'desc' }, firstSentence(f.help)), meta),
-        h('div', { class: 'ctl' }, c.el, err));
+        h('div', { class: 'ctl' }, c.el, secretSet ? h('p', { class: 'hint' }, 'The running server has a value for this. It is not shown; enter it again if you need it in your output.') : null, err));
       if (c.input) c.input.setAttribute('aria-describedby', 'err-' + f.name);
       if (f.required && c.input) c.input.setAttribute('aria-required', 'true');
       body.append(row);
@@ -391,6 +392,7 @@ function update() {
   renderNav(errCount, modCount, Object.keys(errors).length + customProblemCount() + instProblemCount() ? h('span', { class: 'badge err', title: 'Needs attention' }, String(Object.keys(errors).length + customProblemCount() + instProblemCount())) : null);
   renderStatus(errors, warnings);
   renderCustomSummary();
+  renderLoaded();
   renderOutput();
 }
 
@@ -727,6 +729,8 @@ function renderSettings() {
     h('h3', {}, 'Appearance'),
     row('Theme', 'System follows your operating system and changes with it.',
       seg('theme', [['light', 'Light'], ['dark', 'Dark'], ['system', 'System']], prefs.theme, (v) => { prefs.theme = v; savePrefs(); applyTheme(); }, 'set-theme'), 'set-theme'),
+    row('Start from the running server', 'Fill in the settings this server runs with, except secrets. Applies when the page loads and on Reset all.',
+      sw('preload', () => { renderSettings(); }), 'set-preload'),
     row('Expand advanced sections', 'Open HTTP authentication, per-request tool selection and similar sections when the page loads.',
       sw('expandAdvanced', () => { for (const g of schema.groups) if (g.advanced) toggle(g.id, prefs.expandAdvanced); renderSettings(); }), 'set-adv'),
 
@@ -1011,6 +1015,56 @@ function paramCard(t, p, i, rerender) {
 }
 
 
+/* ---------- running server's settings ---------- */
+
+let loadedShown = false;
+let loadedCount = 0;
+
+// Values equal to a default are left unset, as for any other input. A port
+// equal to the one the TLS setting implies is the server's own default, not
+// something its operator chose.
+function applyCurrent() {
+  loadedCount = 0;
+  const cur = schema.current;
+  if (!cur || !prefs.preload) return;
+  const tls = cur.values.HTTPTLSEnabled === 'true';
+  for (const [name, val] of Object.entries(cur.values)) {
+    if (!byName[name] || val === '' || val === def(byName[name])) continue;
+    if (name === 'HTTPPort' && val === (tls ? '443' : '80')) continue;
+    values[name] = val;
+    loadedCount++;
+  }
+}
+
+function startFromServer() {
+  for (const k of Object.keys(values)) delete values[k];
+  applyCurrent();
+  loadedShown = !!(schema.current && prefs.preload);
+}
+
+function renderLoaded() {
+  const el = $('#loaded');
+  const cur = schema.current;
+  el.textContent = '';
+  el.hidden = !(cur && loadedShown);
+  if (el.hidden) return;
+  const label = (n) => byName[n] ? byName[n].label : n;
+  const notes = [];
+  if (cur.secretsSet && cur.secretsSet.length) notes.push('Secrets are never loaded. Set on the server, so enter again if needed: ' + cur.secretsSet.map(label).join(', ') + '.');
+  if (cur.withheld && cur.withheld.length) notes.push(cur.withheld.map(label).join(', ') + ' was not loaded because it contains credentials.');
+  if (cur.instanceCount) notes.push('This server has ' + cur.instanceCount + ' instance' + (cur.instanceCount === 1 ? '' : 's') + '. They hold secrets, so use Import file to edit them.');
+  el.append(h('div', { class: 'grow' },
+    h('strong', {}, loadedCount ? 'Started from the running server: ' + loadedCount + ' setting' + (loadedCount === 1 ? '' : 's') + ' differ from the defaults.' : 'Started from the running server: every setting is at its default.'),
+    notes.map((n) => h('p', {}, n))),
+  h('button', { type: 'button', class: 'btn', onclick: () => {
+    for (const k of Object.keys(values)) delete values[k];
+    touched.clear();
+    loadedShown = false;
+    update();
+    toast('Starting from the defaults');
+  } }, 'Start from defaults'));
+}
+
 /* ---------- instances (multi-instance mode) ---------- */
 
 const AUTH_TYPES = [
@@ -1287,6 +1341,7 @@ async function boot() {
   fields.forEach((f) => { byName[f.name] = f; });
 
   renderForm();
+  startFromServer();
   if (prefs.expandAdvanced) for (const g of schema.groups) if (g.advanced) toggle(g.id, true);
   sections.instances = { root: $('#sec-instances') };
   sections.custom = { root: $('#sec-custom') };
@@ -1306,13 +1361,13 @@ async function boot() {
   $('#copy').addEventListener('click', copy);
   $('#download').addEventListener('click', download);
   $('#reset-all').addEventListener('click', () => {
-    for (const k of Object.keys(values)) delete values[k];
     touched.clear(); showAllErrors = false;
+    startFromServer();
     ct.tools = schema.customTools.map(fromServerTool); ct.sel = ct.tools.length ? 0 : -1;
     ins.items = []; ins.sel = -1; ins.problems = { instances: [], general: [] };
     renderInstances(); renderCustom(); validateTools();
     update();
-    toast('Reset to defaults');
+    toast(schema.current && prefs.preload ? 'Reset to the running server’s settings' : 'Reset to defaults');
   });
   $('#import-btn').addEventListener('click', () => { $('#import-msg').textContent = ''; $('#import-dlg').showModal(); });
   $('#import-cancel').addEventListener('click', () => $('#import-dlg').close());

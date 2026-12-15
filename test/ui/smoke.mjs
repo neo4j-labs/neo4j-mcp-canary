@@ -52,6 +52,10 @@ fs.writeFileSync(cfg, `neo4j_uri: bolt://localhost:7687
 neo4j_transport_mode: http
 neo4j_mcp_http_port: ${port}
 neo4j_mcp_http_config_ui: true
+neo4j_read_only: true
+neo4j_cypher_max_rows: 500
+neo4j_mcp_embedding_provider: openai
+neo4j_mcp_embedding_configuration: "token=sk-smoke-secret,model=text-embedding-3-small"
 custom_tools:
   - name: find-customer
     category: crm
@@ -101,6 +105,20 @@ try {
   assert.ok(nav.at(-1).includes('Settings'), 'Settings is last in the nav');
   assert.equal(await page.$('#theme'), null, 'no theme button in the top bar');
   step('nav: groups, Custom tools, Review & export, Settings last');
+
+  const schemaJson = await (await fetch(base + 'schema.json')).text();
+  assert.ok(!schemaJson.includes('sk-smoke-secret'), 'schema.json never carries a secret');
+  assert.ok(!(await page.content()).includes('sk-smoke-secret'), 'page never shows a secret');
+  assert.match(await text('#loaded'), /Started from the running server/, 'preload banner shown');
+  assert.match(await text('#loaded'), /Provider settings/, 'banner names the secret that was not loaded');
+  assert.equal(await page.$eval('#f-URI', (e) => e.value), 'bolt://localhost:7687', 'URI preloaded');
+  assert.equal(await page.$eval('#f-CypherMaxRows', (e) => e.value), '500', 'max rows preloaded');
+  assert.ok(await page.$eval('#f-ReadOnly', (e) => e.checked), 'read-only preloaded');
+  step('preload: non-secret settings loaded, secrets never sent');
+  await page.click('#loaded button');
+  assert.equal(await page.$eval('#loaded', (e) => e.hidden), true, 'banner hidden after Start from defaults');
+  assert.equal(await page.$eval('#f-CypherMaxRows', (e) => e.value), '', 'defaults restored');
+  step('start from defaults clears the preload');
 
   assert.match(await text('#status'), /3 items need attention/, 'required stdio fields flagged');
   await page.type('#f-URI', 'bolt://localhost:7687');
@@ -187,6 +205,7 @@ try {
 
   // Accessibility: expand everything, then run axe in both themes.
   await page.evaluate(() => document.querySelectorAll('.chev[aria-expanded=false]').forEach((c) => c.click()));
+  await page.waitForFunction(() => !document.querySelector('#toast').classList.contains('show') && getComputedStyle(document.querySelector('#toast')).opacity === '0');
   await page.evaluate(axeSource); // CDP evaluate, so the page's strict CSP stays in force
   const axeViolations = () => page.evaluate(async () => (await axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }))
     .violations.map((v) => v.id + ' (' + v.nodes.length + '): ' + v.nodes.slice(0, 2).map((n) => n.target.join(' ')).join(', ')));
