@@ -1,0 +1,165 @@
+// Browser smoke test for the configuration web UI (internal/configui).
+//
+// Builds the server, starts it in HTTP mode with the UI enabled and a config
+// file that contains custom tools, then drives the page in headless Chrome.
+// Needs a Chrome/Chromium/Edge/Brave binary: set CHROME_PATH or let it look in
+// the usual places. With no browser it skips (exit 0) unless REQUIRE_BROWSER=1.
+
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import puppeteer from 'puppeteer-core';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
+function findChrome() {
+  const candidates = [
+    process.env.CHROME_PATH,
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+  ].filter(Boolean);
+  return candidates.find((p) => fs.existsSync(p));
+}
+
+const freePort = () => new Promise((resolve, reject) => {
+  const srv = net.createServer();
+  srv.listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => resolve(port)); });
+  srv.on('error', reject);
+});
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const chrome = findChrome();
+if (!chrome) {
+  console.log('SKIP: no Chrome/Chromium found (set CHROME_PATH)');
+  process.exit(process.env.REQUIRE_BROWSER === '1' ? 1 : 0);
+}
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-ui-smoke-'));
+const bin = path.join(tmp, 'neo4j-mcp');
+execFileSync('go', ['build', '-o', bin, './cmd/neo4j-mcp'], { cwd: root, stdio: 'inherit' });
+
+const port = await freePort();
+const cfg = path.join(tmp, 'config.yaml');
+fs.writeFileSync(cfg, `neo4j_uri: bolt://localhost:7687
+neo4j_transport_mode: http
+neo4j_mcp_http_port: ${port}
+neo4j_mcp_http_config_ui: true
+custom_tools:
+  - name: find-customer
+    category: crm
+    access: read
+    description: Find a customer by email.
+    statement: |
+      MATCH (c:Customer {email: $email}) RETURN c.name AS name
+    parameters:
+      - name: email
+        type: string
+        description: The email address
+        required: true
+`);
+
+const server = spawn(bin, ['--config-file', cfg], { stdio: ['ignore', 'pipe', 'pipe'] });
+let serverLog = '';
+server.stdout.on('data', (d) => { serverLog += d; });
+server.stderr.on('data', (d) => { serverLog += d; });
+
+const base = `http://127.0.0.1:${port}/config-ui/`;
+let browser;
+let failed = false;
+try {
+  for (let i = 0; i < 50; i++) {
+    try { if ((await fetch(base)).ok) break; } catch { /* not up yet */ }
+    await sleep(100);
+    assert.ok(i < 49, 'server did not start:\n' + serverLog);
+  }
+
+  browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] });
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1440, height: 1000 });
+  const problems = [];
+  page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(m.text()); });
+  page.on('pageerror', (e) => problems.push('pageerror: ' + e.message));
+  page.on('dialog', (d) => d.accept());
+
+  const text = (sel) => page.$eval(sel, (e) => e.textContent);
+  const step = (name) => console.log('  ✓ ' + name);
+
+  await page.goto(base, { waitUntil: 'networkidle0' });
+  await page.waitForSelector('#nav a');
+
+  const nav = await page.$$eval('#nav > *', (els) => els.map((e) => e.textContent));
+  assert.ok(nav.some((t) => t.startsWith('Custom tools')), 'nav has Custom tools');
+  assert.ok(nav.some((t) => t.startsWith('Review & export')), 'nav has Review & export');
+  assert.ok(nav.at(-1).includes('Settings'), 'Settings is last in the nav');
+  assert.equal(await page.$('#theme'), null, 'no theme button in the top bar');
+  step('nav: groups, Custom tools, Review & export, Settings last');
+
+  assert.match(await text('#status'), /3 items need attention/, 'required stdio fields flagged');
+  await page.type('#f-URI', 'bolt://localhost:7687');
+  await page.type('#f-Username', 'neo4j');
+  await page.type('#f-Password', 'secret');
+  await page.waitForFunction(() => /need attention|valid/.test(document.querySelector('#status').textContent));
+  let preview = await text('#preview');
+  assert.match(preview, /neo4j_uri: "bolt:\/\/localhost:7687"/);
+  assert.match(preview, /neo4j_password: "\*{8}"/, 'secret masked on screen');
+  assert.match(preview, /custom_tools:/, 'existing custom tool exported');
+  step('settings produce YAML; secret masked; custom tools included');
+
+  await page.click('input[name=f-TransportMode][value=http]');
+  assert.equal(await page.$eval('[data-name=Username]', (e) => e.hidden), true, 'username hidden in http mode');
+  assert.equal(await page.$eval('#sec-http', (e) => e.hidden), false, 'HTTP group shown in http mode');
+  step('transport switch hides stdio fields and shows HTTP groups');
+
+  await page.click('#tabs [data-id=env]');
+  assert.match(await text('#preview'), /export NEO4J_TRANSPORT_MODE=http/);
+  await page.click('#tabs [data-id=json]');
+  assert.deepEqual(Object.keys(JSON.parse(await text('#preview'))).includes('custom_tools'), true);
+  step('env and JSON tabs');
+
+  const options = await page.$$eval('#ct-select option', (o) => o.map((x) => x.textContent));
+  assert.match(options[0], /^find-customer — crm, read/);
+  assert.ok(options.at(-1).includes('New tool'));
+  await page.waitForFunction(() => document.querySelector('#ct-body [role=status]')?.textContent.includes('valid'));
+  step('existing custom tool loaded and valid');
+
+  await page.select('#ct-select', 'new');
+  await page.type('#ct-name', 'Bad Name');
+  await page.type('#ct-stmt', 'RETURN $x');
+  await page.waitForFunction(() => /problems?/.test(document.querySelector('#ct-body [role=status]')?.textContent || ''));
+  const problemsText = await text('#ct-body [role=status]');
+  assert.match(problemsText, /kebab-case/);
+  assert.match(problemsText, /references \$x/);
+  step('new custom tool is validated by the server');
+
+  await page.click('.nav-settings');
+  await page.waitForSelector('#settings-dlg[open]');
+  await page.evaluate(() => document.querySelector('input[name=theme][value=dark]').click());
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+  await page.evaluate(() => document.querySelector('input[name=theme][value=light]').click());
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
+  await page.click('#settings-done');
+  step('settings dialog switches theme');
+
+  const body = await (await fetch(base + 'custom-tools/validate', { method: 'POST', body: '{' })).status;
+  assert.equal(body, 400, 'malformed validate request rejected');
+  assert.equal((await fetch(`http://127.0.0.1:${port}/mcp`, { method: 'POST' })).status, 401, 'MCP route unaffected');
+  step('API edge cases; MCP route unaffected');
+
+  assert.deepEqual(problems, [], 'no console errors or warnings');
+  step('no console errors');
+  console.log('PASS');
+} catch (e) {
+  failed = true;
+  console.error('FAIL:', e.message);
+} finally {
+  await browser?.close();
+  server.kill();
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+process.exit(failed ? 1 : 0);

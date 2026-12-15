@@ -36,6 +36,12 @@ tasks:
   test:e2e:
     cmds:
       - go test -tags=e2e ./test/e2e/... {{.CLI_ARGS}}
+  # Browser smoke test for the configuration web UI; needs Node and Chrome
+  test:ui:
+    dir: test/ui
+    cmds:
+      - npm ci --no-audit --no-fund
+      - npm test
   test:clean:
     cmds:
       - go clean -testcache

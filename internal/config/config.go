@@ -6,6 +6,7 @@ package config
 import (
 	"crypto/tls"
 	"fmt"
+	"net"
 	"slices"
 	"strings"
 )
@@ -136,6 +137,11 @@ type Config struct {
 	AllowUnauthenticatedInitialize              bool          // If true, allows unauthenticated initialize in HTTP mode
 	AllowUnauthenticatedNotificationsInitialize bool          // If true, allows unauthenticated initialize notifications in HTTP mode
 	HTTPAPIKeyHeaderName                        string        // HTTP header name a client presents a static API key in, for neo4j_instances entries with auth.type=basic (default: "X-Neo4j-MCP-Api-Key")
+
+	// ConfigUIEnabled serves the configuration web UI at /config-ui in HTTP
+	// mode. Off by default: the UI holds no secrets server-side, but an
+	// operator should opt in to exposing an extra endpoint.
+	ConfigUIEnabled bool
 
 	// Instances configures multi-instance HTTP mode: each entry names a
 	// Neo4j instance and its own connection/auth details, and a client
@@ -279,6 +285,13 @@ func (c *Config) ValidateAll() []error {
 		}
 	}
 
+	// The configuration UI is served without authentication and shows this
+	// server's custom tool definitions, so it is only allowed on a loopback
+	// host.
+	if c.TransportMode == TransportModeHTTP && c.ConfigUIEnabled && !isLoopbackHost(c.HTTPHost) {
+		add(fmt.Errorf("the configuration UI (NEO4J_MCP_HTTP_CONFIG_UI) can only be enabled when the HTTP host is a loopback address such as 127.0.0.1 or localhost, not %q; reach it from another machine through an SSH tunnel", c.HTTPHost))
+	}
+
 	// For HTTP mode with TLS enabled, require certificate and key files
 	if c.TransportMode == TransportModeHTTP && c.HTTPTLSEnabled {
 		switch {
@@ -302,6 +315,16 @@ func (c *Config) ValidateAll() []error {
 	}
 
 	return errs
+}
+
+// isLoopbackHost reports whether host is "localhost" or a loopback IP. An
+// empty host means the default, 127.0.0.1.
+func isLoopbackHost(host string) bool {
+	if host == "" || strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return ip != nil && ip.IsLoopback()
 }
 
 // unjoin splits an errors.Join result back into its parts.

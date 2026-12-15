@@ -48,3 +48,6 @@ CLAUDE.md
 gemini.md
 *.pem
 .DS_Store
+
+# UI smoke test dependencies
+test/ui/node_modules/

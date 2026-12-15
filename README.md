@@ -210,8 +210,17 @@ Core connection and behaviour:
 | `NEO4J_LOG_FORMAT`                   | `text`    | `text` or `json`                                                               |
 | `NEO4J_OUTPUT_FORMAT`                | `json`    | Tool response format sent to the LLM client: `json`, `toon`, or `markdown`     |
 | `NEO4J_TRANSPORT_MODE`               | `stdio`   | `stdio` or `http` (supersedes the deprecated `NEO4J_MCP_TRANSPORT`)            |
+| `NEO4J_MCP_HTTP_CONFIG_UI`           | `false`   | In HTTP mode, serve a configuration web UI at `/config-ui` (loopback host only) — see [Configuration web UI](#configuration-web-ui) |
 | `NEO4J_MCP_EMBEDDING_PROVIDER`       | —         | GenAI embedding provider for `set-vector-property`'s `text` field / `check-embedding-dimensions`: `openai`, `azure-openai`, `vertexai`, or `bedrock-titan`; unset disables both |
 | `NEO4J_MCP_EMBEDDING_CONFIGURATION`  | —         | Comma-separated `key=value` settings for the provider above (e.g. `token=sk-xxx,model=text-embedding-3-small`) — see [Multi-Instance HTTP Mode](docs/MULTI_INSTANCE.md#embedding-provider-optional) for the required keys per provider; mutually exclusive with `neo4j_instances` (configure embedding per instance there instead) |
+
+#### Configuration web UI
+
+With the HTTP transport and `NEO4J_MCP_HTTP_CONFIG_UI=true`, the server hosts a page at `/config-ui` (for example `http://127.0.0.1:8080/config-ui`). It lists every setting in logical groups, explains each on hover, flags invalid combinations, and ends with a **Review & export** step that generates a config file (YAML or JSON), `export` lines, command-line flags or an MCP client entry. It can also import an existing config file.
+
+A **Custom tools** section lists the `custom_tools` already defined in the server's own config file in a drop-down, lets you edit them, and lets you create new ones (name, category, access, description, Cypher statement and typed parameters). Each definition is checked with the server's own validation rules, including collisions with built-in tool names and categories, and is exported in the config file.
+
+A **Settings** item at the bottom of the left nav holds preferences saved in your browser: theme (light, dark or system), where Download saves files (the browser's downloads, a prompt each time, or a folder you pick, in Chromium-based browsers), the file and command names used in output, and output defaults. Settings you enter, including passwords, are processed in the browser and never sent to the server. The one exception is custom tool definitions, which are sent to the server only to be validated (and, when importing a YAML file, only the `custom_tools` block is sent to be parsed). The UI is off by default and is unauthenticated (it shows the server's custom tool definitions), so the server refuses to start with it enabled unless `NEO4J_MCP_HTTP_HOST` is a loopback address such as `127.0.0.1` or `localhost`. To use it on a remote machine, forward the port with an SSH tunnel. `neo4j_instances` is file-only and not editable in the UI.
 
 #### Connecting via the Query API instead of Bolt
 
@@ -294,6 +303,7 @@ Available flags:
 - `--neo4j-http-host` — overrides `NEO4J_MCP_HTTP_HOST`
 - `--neo4j-http-port` — overrides `NEO4J_MCP_HTTP_PORT`
 - `--neo4j-http-allowed-origins` — overrides `NEO4J_MCP_HTTP_ALLOWED_ORIGINS` (comma-separated CORS origins)
+- `--neo4j-mcp-http-config-ui` — overrides `NEO4J_MCP_HTTP_CONFIG_UI` (`true` / `false`)
 - `--neo4j-http-tls-enabled` — overrides `NEO4J_MCP_HTTP_TLS_ENABLED`
 - `--neo4j-http-tls-cert-file` — overrides `NEO4J_MCP_HTTP_TLS_CERT_FILE`
 - `--neo4j-http-tls-key-file` — overrides `NEO4J_MCP_HTTP_TLS_KEY_FILE`

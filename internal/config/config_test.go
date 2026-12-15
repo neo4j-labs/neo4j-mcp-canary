@@ -1112,3 +1112,27 @@ func TestConfig_EmbeddingConfig(t *testing.T) {
 		}
 	})
 }
+
+func TestValidate_ConfigUIRequiresLoopbackHost(t *testing.T) {
+	base := func(host string, enabled bool) *Config {
+		return &Config{URI: "bolt://localhost:7687", TransportMode: TransportModeHTTP, HTTPHost: host, ConfigUIEnabled: enabled}
+	}
+	for _, host := range []string{"", "127.0.0.1", "localhost", "LOCALHOST", "::1", "[::1]", "127.0.0.2"} {
+		if err := base(host, true).Validate(); err != nil {
+			t.Errorf("host %q should be allowed, got %v", host, err)
+		}
+	}
+	for _, host := range []string{"0.0.0.0", "::", "192.168.1.10", "example.com"} {
+		err := base(host, true).Validate()
+		if err == nil || !strings.Contains(err.Error(), "loopback") {
+			t.Errorf("host %q should be rejected as non-loopback, got %v", host, err)
+		}
+		if err := base(host, false).Validate(); err != nil {
+			t.Errorf("host %q is fine when the UI is off, got %v", host, err)
+		}
+	}
+	stdio := &Config{URI: "bolt://x", Username: "u", Password: "p", TransportMode: TransportModeStdio, HTTPHost: "0.0.0.0", ConfigUIEnabled: true}
+	if err := stdio.Validate(); err != nil {
+		t.Errorf("the UI flag is ignored in stdio mode, got %v", err)
+	}
+}

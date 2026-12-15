@@ -32,3 +32,30 @@ jobs:
 
       - name: E2E tests
         run: go test -tags=e2e ./test/e2e/...
+
+  ui-smoke:
+    name: Configuration UI browser smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # Node and Google Chrome are preinstalled on ubuntu-latest runners.
+      - name: Install smoke test dependencies
+        working-directory: test/ui
+        run: npm ci --no-audit --no-fund
+
+      - name: Run smoke test
+        working-directory: test/ui
+        env:
+          REQUIRE_BROWSER: "1"
+          CHROME_PATH: /usr/bin/google-chrome
+        run: npm test

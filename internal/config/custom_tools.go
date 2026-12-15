@@ -106,17 +106,37 @@ func loadCustomTools(path string) ([]CustomTool, error) {
 	if !ok {
 		return nil, nil
 	}
-	b, err := json.Marshal(rawTools)
+	tools, err := DecodeCustomTools(rawTools)
 	if err != nil {
-		return nil, fmt.Errorf("config file %q: %s: failed to encode: %w", path, customToolsKey, err)
+		return nil, fmt.Errorf("config file %q: %s: %w", path, customToolsKey, err)
+	}
+	return tools, nil
+}
+
+// DecodeCustomTools converts a generically decoded custom_tools value (from
+// YAML or JSON) into []CustomTool, rejecting unknown keys.
+func DecodeCustomTools(raw any) ([]CustomTool, error) {
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode: %w", err)
 	}
 	var customTools []CustomTool
 	dec := json.NewDecoder(strings.NewReader(string(b)))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&customTools); err != nil {
-		return nil, fmt.Errorf("config file %q: %s: failed to decode (expected a list of tool objects): %w", path, customToolsKey, err)
+		return nil, fmt.Errorf("failed to decode (expected a list of tool objects): %w", err)
 	}
 	return customTools, nil
+}
+
+// CustomToolProblems returns every problem with one tool definition as
+// human-readable messages, for callers that report them per tool.
+func CustomToolProblems(t CustomTool) []string {
+	var out []string
+	for _, err := range validateCustomTool(t) {
+		out = append(out, err.Error())
+	}
+	return out
 }
 
 // ConfigFilePath returns the config file path selected by --config-file or

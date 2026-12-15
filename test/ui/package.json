@@ -1,0 +1,12 @@
+{
+  "name": "neo4j-mcp-config-ui-smoke",
+  "private": true,
+  "type": "module",
+  "description": "Browser smoke test for the configuration web UI. Not part of go test; run with `task test:ui`.",
+  "scripts": {
+    "test": "node smoke.mjs"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^24.0.0"
+  }
+}
