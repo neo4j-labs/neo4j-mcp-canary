@@ -55,12 +55,15 @@ type Schema struct {
 	// CustomTools are the tools already defined in the serving process's own
 	// config file, offered for editing.
 	CustomTools []config.CustomTool `json:"customTools"`
+	// EmbeddingProviders maps each provider to the configuration keys it
+	// requires, for the instance editor.
+	EmbeddingProviders map[string][]string `json:"embeddingProviders"`
 }
 
 // BuildSchema joins config.Fields() with the UI metadata. A field without
 // metadata is a programming error caught by the package tests.
 func BuildSchema(toolList []ToolInfo, customTools []config.CustomTool) Schema {
-	s := Schema{Groups: groups, Tools: toolList, CustomTools: customTools}
+	s := Schema{Groups: groups, Tools: toolList, CustomTools: customTools, EmbeddingProviders: config.EmbeddingProviderRequiredKeys()}
 	if s.CustomTools == nil {
 		s.CustomTools = []config.CustomTool{}
 	}
@@ -83,8 +86,8 @@ func BuildSchema(toolList []ToolInfo, customTools []config.CustomTool) Schema {
 }
 
 // Handler serves the UI. Mount it at BasePath + "/". Apart from the schema
-// and static assets, its only endpoints validate and parse custom-tool
-// definitions; no other value entered in the UI is sent here.
+// and static assets, its only endpoints validate and parse custom-tool and
+// instance definitions. Instance validation receives secrets redacted.
 func Handler(toolList []ToolInfo, customTools []config.CustomTool) http.Handler {
 	sub, err := fs.Sub(staticFiles, "static")
 	if err != nil {
@@ -107,6 +110,8 @@ func Handler(toolList []ToolInfo, customTools []config.CustomTool) http.Handler 
 	}
 	mux.Handle("POST "+BasePath+"/custom-tools/validate", validateHandler(builtin))
 	mux.Handle("POST "+BasePath+"/custom-tools/parse", parseHandler())
+	mux.Handle("POST "+BasePath+"/instances/validate", validateInstancesHandler())
+	mux.Handle("POST "+BasePath+"/instances/parse", parseInstancesHandler())
 	mux.Handle("GET "+BasePath+"/", files)
 	mux.HandleFunc("GET "+BasePath, func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, BasePath+"/", http.StatusMovedPermanently)
