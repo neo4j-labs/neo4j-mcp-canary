@@ -209,7 +209,12 @@ function helpTip(f) {
     ['Default', f.default || f.defaultText || 'none']];
   const id = 'tip-' + f.name;
   return h('span', { class: 'help' },
-    h('button', { type: 'button', 'aria-label': 'Help for ' + f.label, 'aria-describedby': id }, '?'),
+    h('button', { type: 'button', 'aria-label': 'Help for ' + f.label, 'aria-describedby': id, onclick: (e) => {
+      const wrap = e.currentTarget.parentElement;
+      const open = !wrap.classList.contains('open');
+      document.querySelectorAll('.help.open').forEach((x) => x.classList.remove('open'));
+      wrap.classList.toggle('open', open);
+    } }, '?'),
     h('span', { class: 'tip', role: 'tooltip', id },
       h('span', {}, f.help),
       h('dl', {}, rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, h('code', {}, v))]))));
@@ -301,7 +306,7 @@ function renderForm() {
   for (const g of schema.groups) {
     const gf = fields.filter((f) => f.group === g.id);
     const count = h('span', { class: 'tag' });
-    const chev = h('button', { type: 'button', class: 'chev', 'aria-expanded': String(!g.advanced), onclick: () => toggle(g.id) }, '');
+    const chev = h('button', { type: 'button', class: 'chev', 'aria-expanded': String(!g.advanced), 'aria-label': (g.advanced ? 'Expand ' : 'Collapse ') + g.title, onclick: () => toggle(g.id) }, g.advanced ? '▸' : '▾');
     const body = h('div', { class: 'fields', id: 'sec-' + g.id + '-body' });
     const root = h('section', { class: 'section' + (g.advanced ? ' collapsed' : ''), id: 'sec-' + g.id, 'aria-labelledby': 'sec-' + g.id + '-h' },
       h('header', {}, h('div', { class: 'grow' }, h('h2', { id: 'sec-' + g.id + '-h' }, g.title), h('p', {}, g.description)),
@@ -310,8 +315,8 @@ function renderForm() {
     sections[g.id] = { root, count, chev, body };
     for (const f of gf) {
       const c = control(f);
-      const dot = h('span', { class: 'dot', title: 'Changed from default', hidden: true });
-      const reset = h('button', { type: 'button', class: 'link', hidden: true, onclick: () => { delete values[f.name]; update(); } }, 'Reset');
+      const dot = h('span', { class: 'dot', 'aria-hidden': 'true', hidden: true });
+      const reset = h('button', { type: 'button', class: 'link', hidden: true, 'aria-label': 'Reset ' + f.label + ' to its default', onclick: () => { delete values[f.name]; update(); } }, 'Reset');
       const err = h('p', { class: 'err-text', id: 'err-' + f.name, hidden: true });
       const meta = h('div', { class: 'meta' }, h('code', {}, f.envVar));
       const labelEl = f.type === 'tools' || f.type === 'categories' || (f.type === 'enum' && f.options.length <= 3 && !f.allowEmpty)
@@ -322,6 +327,7 @@ function renderForm() {
           h('p', { class: 'desc' }, firstSentence(f.help)), meta),
         h('div', { class: 'ctl' }, c.el, err));
       if (c.input) c.input.setAttribute('aria-describedby', 'err-' + f.name);
+      if (f.required && c.input) c.input.setAttribute('aria-required', 'true');
       body.append(row);
       ui[f.name] = { root: row, set: c.set, err, dot, reset, input: c.input };
     }
@@ -336,6 +342,8 @@ function toggle(id, force) {
   const collapsed = force !== undefined ? !force : !s.root.classList.contains('collapsed');
   s.root.classList.toggle('collapsed', collapsed);
   s.chev.setAttribute('aria-expanded', String(!collapsed));
+  s.chev.setAttribute('aria-label', (collapsed ? 'Expand ' : 'Collapse ') + groupOf(id).title);
+  s.chev.textContent = collapsed ? '▸' : '▾';
 }
 
 function matches(f) {
@@ -416,6 +424,9 @@ function renderNav(errCount, modCount, reviewBadge) {
 
 function renderStatus(errors, warnings) {
   const st = $('#status');
+  const sig = JSON.stringify([errors, warnings, customProblemList(), instProblemList()]);
+  if (st.dataset.sig === sig) return;
+  st.dataset.sig = sig;
   const names = Object.keys(errors);
   const cps = customProblemList();
   const ips = instProblemList();
@@ -978,19 +989,19 @@ function renderCustom() {
 
 function paramCard(t, p, i, rerender) {
   const input = (key, ph, extra = {}) => {
-    const el = h('input', { type: 'text', placeholder: ph, autocomplete: 'off', spellcheck: 'false', 'aria-label': extra.label || key });
+    const el = h('input', { type: 'text', placeholder: ph, autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Parameter ' + (i + 1) + ' ' + (extra.label || key).toLowerCase().replace(/^parameter /, '') });
     el.value = p[key];
     el.addEventListener('input', () => { p[key] = el.value; customChanged(); });
     return el;
   };
-  const type = h('select', { 'aria-label': 'Parameter type', onchange: (e) => { p.type = e.target.value; customChanged(); } },
+  const type = h('select', { 'aria-label': 'Parameter ' + (i + 1) + ' type', onchange: (e) => { p.type = e.target.value; customChanged(); } },
     PARAM_TYPES.map((x) => h('option', { value: x }, x)));
   type.value = p.type;
   const req = h('input', { type: 'checkbox', onchange: (e) => { p.required = e.target.checked; customChanged(); } });
   req.checked = p.required;
   return h('div', { class: 'param' },
     h('div', { class: 'top' }, h('strong', {}, 'Parameter ' + (i + 1)),
-      h('button', { type: 'button', class: 'btn sm danger', onclick: () => { t.params.splice(i, 1); rerender(); customChanged(); } }, 'Remove')),
+      h('button', { type: 'button', class: 'btn sm danger', 'aria-label': 'Remove parameter ' + (i + 1), onclick: () => { t.params.splice(i, 1); rerender(); customChanged(); } }, 'Remove')),
     h('div', { class: 'grid2' }, h('div', {}, h('small', {}, 'Name'), input('name', 'email', { label: 'Parameter name' })), h('div', {}, h('small', {}, 'Type'), type)),
     h('div', {}, h('small', {}, 'Description (required)'), input('description', 'The customer’s email address', { label: 'Parameter description' })),
     h('div', { class: 'grid3' },
@@ -1312,9 +1323,16 @@ async function boot() {
     if (file) $('#import-text').value = await file.text();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') document.activeElement?.blur?.();
+    if (e.key === 'Escape') {
+      document.querySelectorAll('.help.open').forEach((x) => x.classList.remove('open'));
+      document.body.classList.add('no-tips');
+    }
     if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $('#search').focus(); }
   });
+  document.addEventListener('mouseover', (e) => { if (e.target.closest('.help')) document.body.classList.remove('no-tips'); });
+  document.addEventListener('focusin', (e) => { if (e.target.closest('.help')) document.body.classList.remove('no-tips'); });
+  document.addEventListener('click', (e) => { if (!e.target.closest('.help')) document.querySelectorAll('.help.open').forEach((x) => x.classList.remove('open')); });
+  $('#settings-dlg').addEventListener('close', () => $('.nav-settings')?.focus());
   trackNav();
   update();
 }
