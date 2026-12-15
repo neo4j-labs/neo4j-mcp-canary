@@ -68,8 +68,10 @@ func main() {
 	// place that decides to exit — see initDatabaseService's doc comment
 	// for why that matters once a defer is in the picture.
 	var dbService database.Service
-	var cleanup func()
-	if len(cfg.Instances) > 0 {
+	cleanup := func() {}
+	if cfg.ConfigUIOnly() {
+		slog.Info("No Neo4j connection configured: serving only the configuration UI")
+	} else if len(cfg.Instances) > 0 {
 		dbService, cleanup, err = initMultiInstanceDatabaseService(ctx, cfg)
 	} else {
 		dbService, cleanup, err = initDatabaseService(ctx, cfg)

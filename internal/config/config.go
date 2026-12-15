@@ -224,6 +224,14 @@ func (c *Config) Validate() error {
 	return nil
 }
 
+// ConfigUIOnly reports whether the server runs only the configuration UI:
+// it is enabled over HTTP and no Neo4j connection is configured, so there is
+// nothing for MCP tools to talk to. It is how a user starts the configurator
+// with just NEO4J_MCP_HTTP_CONFIG_UI=true.
+func (c *Config) ConfigUIOnly() bool {
+	return c.ConfigUIEnabled && c.TransportMode == TransportModeHTTP && c.URI == "" && len(c.Instances) == 0
+}
+
 // ValidateAll validates the configuration and returns every problem found,
 // in the order Validate would report them. An invalid transport mode
 // returns immediately, since the remaining checks depend on it.
@@ -235,6 +243,9 @@ func (c *Config) ValidateAll() []error {
 	// Default to stdio if not provided (maintains backward compatibility with tests constructing Config directly)
 	if c.TransportMode == "" {
 		c.TransportMode = TransportModeStdio
+		if c.ConfigUIEnabled {
+			c.TransportMode = TransportModeHTTP
+		}
 	}
 
 	// Validate transport mode
@@ -267,7 +278,7 @@ func (c *Config) ValidateAll() []error {
 		}
 	} else {
 		// URI is always required in single-instance mode
-		if c.URI == "" {
+		if c.URI == "" && !c.ConfigUIOnly() {
 			add(fmt.Errorf("Neo4j URI is required but was empty"))
 		}
 

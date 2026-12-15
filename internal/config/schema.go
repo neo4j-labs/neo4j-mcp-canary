@@ -185,9 +185,9 @@ var fields = []Field{
 	{
 		Name: "TransportMode", EnvVar: "NEO4J_TRANSPORT_MODE", DeprecatedEnvVars: []string{"NEO4J_MCP_TRANSPORT"},
 		FlagName: "neo4j-transport-mode", Placeholder: "MODE",
-		Description: "MCP Transport mode (e.g., 'stdio', 'http')", DefaultDisplay: "stdio",
+		Description: "MCP Transport mode (e.g., 'stdio', 'http'); defaults to 'stdio', or to 'http' when the configuration UI is enabled", DefaultDisplay: "stdio",
 		Setter: func(cfg *Config, raw string) {
-			cfg.TransportMode = TransportMode(defaultString(raw, string(TransportModeStdio)))
+			cfg.TransportMode = TransportMode(raw)
 		},
 	},
 	{

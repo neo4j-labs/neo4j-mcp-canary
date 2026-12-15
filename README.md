@@ -216,7 +216,9 @@ Core connection and behaviour:
 
 #### Configuration web UI
 
-With the HTTP transport and `NEO4J_MCP_HTTP_CONFIG_UI=true`, the server hosts a page at `/config-ui` (for example `http://127.0.0.1:8080/config-ui`). It lists every setting in logical groups, explains each on hover, flags invalid combinations, and ends with a **Review & export** step that generates a config file (YAML or JSON), `export` lines, command-line flags or an MCP client entry. It can also import an existing config file.
+With `NEO4J_MCP_HTTP_CONFIG_UI=true`, the server hosts a page at `/config-ui` (for example `http://127.0.0.1:8080/config-ui`). It lists every setting in logical groups, explains each on hover, flags invalid combinations, and ends with a **Review & export** step that generates a config file (YAML or JSON), `export` lines, command-line flags or an MCP client entry. It can also import an existing config file.
+
+`NEO4J_MCP_HTTP_CONFIG_UI=true` is all you need to start it: it selects the HTTP transport on its own, and when no Neo4j connection is configured the server runs only the configuration UI (no database connection, no MCP endpoint), so you can build a configuration before you have credentials. If you also set `NEO4J_URI` (or instances), the MCP server runs as usual with the UI alongside it. The HTTP port defaults to 80, so set `NEO4J_MCP_HTTP_PORT` (for example `8080`) if you cannot bind it.
 
 A **Custom tools** section lists the `custom_tools` already defined in the server's own config file in a drop-down, lets you edit them, and lets you create new ones (name, category, access, description, Cypher statement and typed parameters). Each definition is checked with the server's own validation rules, including collisions with built-in tool names and categories, and is exported in the config file.
 
