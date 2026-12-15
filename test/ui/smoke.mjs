@@ -131,9 +131,12 @@ try {
   assert.match(preview, /custom_tools:/, 'existing custom tool exported');
   step('settings produce YAML; secret masked; custom tools included');
 
+  assert.ok(!(await page.$$eval('#nav a', (as) => as.map((e) => e.textContent))).some((t) => t.startsWith('Multi-server')), 'Multi-server hidden in stdio mode');
+  assert.equal(await page.$eval('#sec-instances', (e) => e.hidden), true, 'Multi-server section hidden in stdio mode');
   await page.click('input[name=f-TransportMode][value=http]');
   assert.equal(await page.$eval('[data-name=Username]', (e) => e.hidden), true, 'username hidden in http mode');
   assert.equal(await page.$eval('#sec-http', (e) => e.hidden), false, 'HTTP group shown in http mode');
+  assert.ok((await page.$$eval('#nav a', (as) => as.map((e) => e.textContent))).some((t) => t.startsWith('Multi-server')), 'Multi-server shown in http mode');
   step('transport switch hides stdio fields and shows HTTP groups');
 
   await page.click('#tabs [data-id=env]');
@@ -161,7 +164,7 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('#ct-select option').length === 2);
   step('invalid custom tool deleted');
 
-  await page.evaluate(() => [...document.querySelectorAll('#in-body button')].find((b) => b.textContent === 'Add an instance').click());
+  await page.evaluate(() => [...document.querySelectorAll('#in-body button')].find((b) => b.textContent === 'Add a server').click());
   assert.equal(await page.$eval('[data-name=URI]', (e) => e.hidden), true, 'single-instance URI hidden once an instance exists');
   assert.equal(await page.$eval('input[name=f-TransportMode][value=stdio]', (e) => e.disabled), true, 'transport locked to http');
   await page.type('#in-name', 'prod');
