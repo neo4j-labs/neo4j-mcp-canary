@@ -11,9 +11,11 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
 
+const axeSource = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 function findChrome() {
@@ -180,7 +182,36 @@ try {
   await page.evaluate(() => document.querySelector('input[name=theme][value=light]').click());
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
   await page.click('#settings-done');
-  step('settings dialog switches theme');
+  assert.equal(await page.evaluate(() => document.activeElement.className), 'nav-settings', 'focus returns to Settings when the dialog closes');
+  step('settings dialog switches theme; focus returns on close');
+
+  // Accessibility: expand everything, then run axe in both themes.
+  await page.evaluate(() => document.querySelectorAll('.chev[aria-expanded=false]').forEach((c) => c.click()));
+  await page.evaluate(axeSource); // CDP evaluate, so the page's strict CSP stays in force
+  const axeViolations = () => page.evaluate(async () => (await axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] } }))
+    .violations.map((v) => v.id + ' (' + v.nodes.length + '): ' + v.nodes.slice(0, 2).map((n) => n.target.join(' ')).join(', ')));
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+    assert.deepEqual(await axeViolations(), [], 'axe violations in ' + theme + ' theme');
+  }
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  await page.click('#import-btn');
+  assert.deepEqual(await axeViolations(), [], 'axe violations in the import dialog');
+  await page.click('#import-cancel');
+  step('axe: no violations in light, dark and the import dialog');
+
+  const tip = '[data-name=CypherMaxRows] .tip';
+  await page.hover('[data-name=CypherMaxRows] .help button');
+  assert.equal(await page.$eval(tip, (e) => getComputedStyle(e).display), 'block', 'tooltip opens on hover');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.$eval(tip, (e) => getComputedStyle(e).display), 'none', 'Esc dismisses a hovered tooltip');
+  assert.equal(await page.$eval('[data-name=CypherMaxRows] .help button', (e) => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height) >= 24; }), true, 'help target is at least 24px');
+  step('tooltips: hover, Esc dismiss, 24px target');
+
+  await page.setViewport({ width: 320, height: 800 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, 'no horizontal scroll at 320px');
+  await page.setViewport({ width: 1440, height: 1000 });
+  step('reflow: no horizontal scroll at 320px');
 
   const body = await (await fetch(base + 'custom-tools/validate', { method: 'POST', body: '{' })).status;
   assert.equal(body, 400, 'malformed validate request rejected');
