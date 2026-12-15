@@ -26,6 +26,7 @@
   --success-text: #3f7824;
   --success-bg-weak: #e7fcd7;
   --focus: #0a6190;
+  --shadow-overlay: 0 4px 8px rgba(26, 27, 29, 0.12);
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
@@ -57,6 +58,7 @@
   --success-text: #90cb62;
   --success-bg-weak: #262d24;
   --focus: #8fe3e8;
+  --shadow-overlay: 0 8px 20px rgba(9, 9, 10, 0.5);
 }
 
 * { box-sizing: border-box; }
@@ -105,7 +107,8 @@ textarea { font-family: var(--mono); font-size: 0.8125rem; resize: vertical; }
 .badge.err { background: var(--danger-bg-weak); color: var(--danger-text); }
 .badge.mod { background: var(--primary-bg-weak); color: var(--primary-text); }
 
-.form { display: grid; gap: 16px; outline: none; min-width: 0; }
+.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; outline: none; min-width: 0; }
+.section { min-width: 0; }
 .section { background: var(--bg-weak); border: 1px solid var(--border-weak); border-radius: var(--radius-lg); }
 .section > header { display: flex; align-items: center; gap: 12px; padding: 16px 20px; cursor: default; }
 .section > header h2 { font-size: 1rem; line-height: 1.5; font-weight: 700; }
@@ -128,15 +131,17 @@ textarea { font-family: var(--mono); font-size: 0.8125rem; resize: vertical; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--primary-text); }
 .ctl { min-width: 0; }
 .meta { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 6px; color: var(--text-weaker); font-size: 0.75rem; }
-.meta code, .tip code { font-family: var(--mono); font-size: 0.75rem; }
+.meta code, .tip code { font-family: var(--mono); font-size: 0.75rem; overflow-wrap: anywhere; }
+.desc, .lbl, .hint { overflow-wrap: anywhere; }
 .err-text { color: var(--danger-text); margin-top: 4px; }
 .hint { color: var(--text-weak); }
 
 .help { position: relative; display: inline-flex; }
-.help > button { width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--bg-weak); color: var(--text-weak); font: 700 0.75rem/1 var(--font); cursor: help; }
+.help > button { width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--bg-weak); color: var(--text-weak); font: 700 0.75rem/1 var(--font); cursor: help; }
 .help > button:hover, .help > button:focus-visible { background: var(--primary-bg-weak); color: var(--primary-text); border-color: var(--primary-text); }
-.tip { position: absolute; z-index: 30; left: 50%; top: calc(100% + 8px); transform: translateX(-20%); width: 320px; max-width: 80vw; padding: 12px 16px; border-radius: var(--radius-lg); background: var(--text-default); color: var(--text-inverse); box-shadow: 0 4px 16px #0003; font-weight: 400; display: none; }
-.help:hover .tip, .help:focus-within .tip { display: block; }
+.tip { position: absolute; z-index: 30; left: 50%; top: calc(100% + 8px); transform: translateX(-20%); width: 320px; max-width: 80vw; padding: 12px 16px; border-radius: var(--radius-lg); background: var(--text-default); color: var(--text-inverse); box-shadow: var(--shadow-overlay); font-weight: 400; display: none; }
+.help:hover .tip, .help:focus-within .tip, .help.open .tip { display: block; }
+.no-tips .tip { display: none !important; }
 .tip dl { margin: 8px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; }
 .tip dt { opacity: .7; }
 .tip dd { margin: 0; overflow-wrap: anywhere; }
@@ -202,7 +207,7 @@ dialog textarea, dialog input[type=file] { margin: 12px 0; }
   .nav { position: static; display: flex; gap: 4px; overflow-x: auto; max-height: none; }
   .nav a { white-space: nowrap; }
   .nav .adv, .nav .sep { display: none; }
-  .field { grid-template-columns: 1fr; }
+  .field { grid-template-columns: minmax(0, 1fr); }
   .tip { left: 0; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
@@ -237,6 +242,6 @@ dialog textarea, dialog input[type=file] { margin: 12px 0; }
 @media (max-width: 760px) {
   .nav { height: auto; flex-direction: row; }
   .nav-settings { margin-top: 0; border-top: 0; white-space: nowrap; }
-  .srow { grid-template-columns: 1fr; }
+  .srow { grid-template-columns: minmax(0, 1fr); }
 }
 .nav > * { flex: none; }

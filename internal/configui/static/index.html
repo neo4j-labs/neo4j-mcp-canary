@@ -83,6 +83,7 @@
   <form method="dialog">
     <h2 id="import-title">Import a config file</h2>
     <p class="hint">Paste the contents of an existing YAML or JSON config file, or choose one. It is read in your browser and not uploaded.</p>
+    <label class="sr" for="import-file">Choose a config file</label>
     <input type="file" id="import-file" accept=".yaml,.yml,.json">
     <label class="sr" for="import-text">Config file contents</label>
     <textarea id="import-text" rows="10" spellcheck="false" placeholder="neo4j_uri: bolt://localhost:7687"></textarea>
