@@ -136,6 +136,9 @@ func (s *Neo4jMCPServer) Start() error {
 
 	switch s.config.TransportMode {
 	case config.TransportModeHTTP:
+		if s.config.ConfigUIOnly() {
+			return s.StartHTTPServer()
+		}
 		slog.Info("Registering server tools")
 		if err := s.registerTools(); err != nil {
 			return err
@@ -266,7 +269,9 @@ func (s *Neo4jMCPServer) StartHTTPServer() error {
 	allowedOrigins := parseAllowedOrigins(s.config.HTTPAllowedOrigins)
 
 	var handler http.Handler
-	if len(s.config.Instances) > 0 {
+	if s.config.ConfigUIOnly() {
+		handler = http.NotFoundHandler()
+	} else if len(s.config.Instances) > 0 {
 		handler = s.buildMultiInstanceHandler(allowedOrigins, mcpServerHTTP)
 	} else {
 		// Path routing (mounting it at /mcp) is handled by

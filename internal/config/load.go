@@ -68,6 +68,10 @@ func LoadConfigAll(overrides CLIOverrides) (*Config, []error) {
 	if cfg.HTTPPort == "" {
 		if cfg.HTTPTLSEnabled {
 			cfg.HTTPPort = "443"
+		} else if cfg.ConfigUIEnabled && cfg.URI == "" && len(cfg.Instances) == 0 && cfg.TransportMode != TransportModeStdio {
+			// UI-only mode (see ConfigUIOnly): a port below 1024 needs
+			// privileges on most systems.
+			cfg.HTTPPort = "8080"
 		} else {
 			cfg.HTTPPort = "80"
 		}

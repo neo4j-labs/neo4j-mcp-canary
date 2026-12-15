@@ -1136,3 +1136,54 @@ func TestValidate_ConfigUIRequiresLoopbackHost(t *testing.T) {
 		t.Errorf("the UI flag is ignored in stdio mode, got %v", err)
 	}
 }
+
+func TestValidate_ConfigUIAloneImpliesHTTPAndNeedsNoConnection(t *testing.T) {
+	cfg := &Config{ConfigUIEnabled: true}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("the UI flag alone should be a valid configuration, got %v", err)
+	}
+	if cfg.TransportMode != TransportModeHTTP || !cfg.ConfigUIOnly() {
+		t.Errorf("transport = %q, ConfigUIOnly = %v; want http and true", cfg.TransportMode, cfg.ConfigUIOnly())
+	}
+
+	withURI := &Config{ConfigUIEnabled: true, URI: "bolt://localhost:7687"}
+	if err := withURI.Validate(); err != nil || withURI.ConfigUIOnly() {
+		t.Errorf("a configured connection runs the MCP server too: err=%v only=%v", err, withURI.ConfigUIOnly())
+	}
+
+	nonLoopback := &Config{ConfigUIEnabled: true, HTTPHost: "0.0.0.0"}
+	if err := nonLoopback.Validate(); err == nil || !strings.Contains(err.Error(), "loopback") {
+		t.Errorf("non-loopback host must still be refused, got %v", err)
+	}
+
+	explicitStdio := &Config{ConfigUIEnabled: true, TransportMode: TransportModeStdio}
+	if err := explicitStdio.Validate(); err == nil {
+		t.Error("an explicit stdio transport still needs its connection settings")
+	}
+
+	off := &Config{}
+	_ = off.Validate()
+	if off.TransportMode != TransportModeStdio {
+		t.Errorf("without the UI the default stays stdio, got %q", off.TransportMode)
+	}
+}
+
+func TestLoadConfig_UIOnlyDefaultsToHighPort(t *testing.T) {
+	t.Setenv("NEO4J_MCP_HTTP_CONFIG_UI", "true")
+	cfg, err := LoadConfig(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HTTPPort != "8080" {
+		t.Errorf("UI-only port = %q, want 8080", cfg.HTTPPort)
+	}
+
+	t.Setenv("NEO4J_URI", "bolt://localhost:7687")
+	cfg, err = LoadConfig(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HTTPPort != "80" {
+		t.Errorf("with a connection the port stays %q, want 80", cfg.HTTPPort)
+	}
+}
