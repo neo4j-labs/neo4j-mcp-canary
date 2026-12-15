@@ -92,6 +92,23 @@ func popKeyCaseInsensitive(raw map[string]any, key string) (any, bool) {
 // []NeoInstance, applies the Database default, and expands ${VAR}
 // references in every secret-bearing field.
 func decodeInstances(raw any) ([]NeoInstance, error) {
+	instances, err := DecodeInstancesRaw(raw)
+	if err != nil {
+		return nil, err
+	}
+	for i := range instances {
+		if err := expandInstanceEnvVars(&instances[i]); err != nil {
+			return nil, fmt.Errorf("[%d] (%s): %w", i, instances[i].Name, err)
+		}
+	}
+	return instances, nil
+}
+
+// DecodeInstancesRaw converts a generically decoded neo4j_instances value
+// into []NeoInstance and applies the Database default, but leaves ${VAR}
+// references unexpanded, so a tool that edits and re-emits the file never
+// sees or writes resolved secrets.
+func DecodeInstancesRaw(raw any) ([]NeoInstance, error) {
 	b, err := json.Marshal(raw)
 	if err != nil {
 		return nil, fmt.Errorf("failed to encode: %w", err)
@@ -101,13 +118,9 @@ func decodeInstances(raw any) ([]NeoInstance, error) {
 	if err := json.Unmarshal(b, &instances); err != nil {
 		return nil, fmt.Errorf("failed to decode (expected a list of instance objects): %w", err)
 	}
-
 	for i := range instances {
 		if instances[i].Database == "" {
 			instances[i].Database = "neo4j"
-		}
-		if err := expandInstanceEnvVars(&instances[i]); err != nil {
-			return nil, fmt.Errorf("[%d] (%s): %w", i, instances[i].Name, err)
 		}
 	}
 	return instances, nil
