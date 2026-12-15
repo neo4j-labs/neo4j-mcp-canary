@@ -137,6 +137,42 @@ try {
   assert.match(problemsText, /references \$x/);
   step('new custom tool is validated by the server');
 
+  await page.evaluate(() => [...document.querySelectorAll('#ct-body button')].find((b) => b.textContent === 'Delete').click());
+  await page.waitForFunction(() => document.querySelectorAll('#ct-select option').length === 2);
+  step('invalid custom tool deleted');
+
+  await page.evaluate(() => [...document.querySelectorAll('#in-body button')].find((b) => b.textContent === 'Add an instance').click());
+  assert.equal(await page.$eval('[data-name=URI]', (e) => e.hidden), true, 'single-instance URI hidden once an instance exists');
+  assert.equal(await page.$eval('input[name=f-TransportMode][value=stdio]', (e) => e.disabled), true, 'transport locked to http');
+  await page.type('#in-name', 'prod');
+  await page.type('#in-uri', 'neo4j+s://prod.databases.neo4j.io');
+  await page.select('#in-auth', 'basic');
+  await page.type('#in-user', 'mcp_service');
+  await page.type('#in-pass', 'literal-secret');
+  await page.waitForFunction(() => /requires at least one auth.api_keys/.test(document.querySelector('#in-body [role=status]')?.textContent || ''));
+  await page.type('#in-keys', '${MCP_PROD_API_KEY}');
+  await page.waitForFunction(() => document.querySelector('#in-body [role=status]')?.textContent.includes('valid'));
+  step('instance editor: server-side validation, then valid');
+
+  await page.click('#import-btn');
+  await page.$eval('#import-text', (e) => {
+    e.value = 'neo4j_instances:\n  - name: imported\n    uri: neo4j://x:7687\n    auth:\n      type: basic_passthrough\n  - name: second\n    uri: neo4j://y:7687\n    auth:\n      type: bearer\n      issuer: https://idp/v2.0\n      jwks_uri: https://idp/keys\n      audience: api://x\n';
+  });
+  await page.click('#import-go');
+  await page.waitForFunction(() => document.querySelectorAll('#in-select option').length === 3);
+  assert.match((await page.$$eval('#in-select option', (o) => o.map((x) => x.textContent))).join('|'), /imported — basic_passthrough\|second — bearer/);
+  step('import reads neo4j_instances from YAML');
+
+  await page.type('#in-name', '-two');
+  await page.click('#mask');
+  await page.click('#tabs [data-id=yaml]');
+  await page.waitForFunction(() => document.querySelector('#status').textContent.includes('valid'));
+  const exported = path.join(tmp, 'exported.yaml');
+  fs.writeFileSync(exported, await text('#preview'));
+  const out = execFileSync(bin, ['--config-file', exported, '--validate-config'], { encoding: 'utf8', env: { ...process.env } });
+  assert.match(out, /Configuration is valid/, 'server accepts the exported file');
+  step('exported file passes the server\'s --validate-config');
+
   await page.click('.nav-settings');
   await page.waitForSelector('#settings-dlg[open]');
   await page.evaluate(() => document.querySelector('input[name=theme][value=dark]').click());
