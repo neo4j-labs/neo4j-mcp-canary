@@ -276,6 +276,11 @@ var fields = []Field{
 		Setter: func(cfg *Config, raw string) { cfg.HTTPAPIKeyHeaderName = defaultString(raw, "X-Neo4j-MCP-Api-Key") },
 	},
 	{
+		Name: "ConfigUIEnabled", EnvVar: "NEO4J_MCP_HTTP_CONFIG_UI", FlagName: "neo4j-mcp-http-config-ui",
+		Placeholder: "BOOLEAN", Description: "Serve the configuration web UI at /config-ui when the transport mode is 'http': true or false", DefaultDisplay: "false",
+		Setter: func(cfg *Config, raw string) { cfg.ConfigUIEnabled = ParseBool(raw, false) },
+	},
+	{
 		Name: "EmbeddingProvider", EnvVar: "NEO4J_MCP_EMBEDDING_PROVIDER", FlagName: "neo4j-mcp-embedding-provider",
 		Placeholder: "PROVIDER", Description: "GenAI embedding provider for set-vector-property's text field and check-embedding-dimensions: openai, azure-openai, vertexai, or bedrock-titan; empty disables both",
 		Setter: func(cfg *Config, raw string) { cfg.EmbeddingProvider = raw },
