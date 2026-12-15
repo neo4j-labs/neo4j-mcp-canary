@@ -64,7 +64,7 @@ func TestDefaultsAgreeWithConfig(t *testing.T) {
 }
 
 func TestHandler(t *testing.T) {
-	h := Handler([]ToolInfo{{Name: "read-cypher", Title: "Read Cypher", Category: "cypher", ReadOnly: true}}, []config.CustomTool{{Name: "find-customer", Category: "crm", Access: "read"}})
+	h := Handler([]ToolInfo{{Name: "read-cypher", Title: "Read Cypher", Category: "cypher", ReadOnly: true}}, []config.CustomTool{{Name: "find-customer", Category: "crm", Access: "read"}}, nil)
 
 	get := func(path string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
@@ -102,7 +102,7 @@ func post(h http.Handler, path, body string) *httptest.ResponseRecorder {
 }
 
 func TestValidateCustomTools(t *testing.T) {
-	h := Handler([]ToolInfo{{Name: "read-cypher", Category: "cypher"}}, nil)
+	h := Handler([]ToolInfo{{Name: "read-cypher", Category: "cypher"}}, nil, nil)
 	body := `[
 	  {"name":"find-customer","description":"d","category":"crm","access":"read","statement":"MATCH (c {email: $email}) RETURN c",
 	   "parameters":[{"name":"email","type":"string","description":"e"}]},
@@ -126,7 +126,7 @@ func TestValidateCustomTools(t *testing.T) {
 }
 
 func TestParseCustomTools(t *testing.T) {
-	h := Handler(nil, nil)
+	h := Handler(nil, nil, nil)
 	yamlBlock := "custom_tools:\n  - name: a-b\n    description: d\n    category: crm\n    access: read\n    statement: |\n      MATCH (c {e: $e}) RETURN c\n    parameters:\n      - name: e\n        type: string\n        description: x\n        enum: [p, q]\n"
 	rec := post(h, "/config-ui/custom-tools/parse", yamlBlock)
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -141,7 +141,7 @@ func TestParseCustomTools(t *testing.T) {
 }
 
 func TestCustomToolEndpointsRejectBadInput(t *testing.T) {
-	h := Handler(nil, nil)
+	h := Handler(nil, nil, nil)
 
 	big := strings.Repeat("a", maxBodyBytes+1)
 	assert.Equal(t, http.StatusRequestEntityTooLarge, post(h, "/config-ui/custom-tools/validate", big).Code)
@@ -156,7 +156,7 @@ func TestCustomToolEndpointsRejectBadInput(t *testing.T) {
 }
 
 func TestValidateInstances(t *testing.T) {
-	h := Handler(nil, nil)
+	h := Handler(nil, nil, nil)
 	body := `[
 	  {"name":"prod","uri":"neo4j+s://x","database":"neo4j","auth":{"type":"basic","username":"u","password":"x","api_keys":["x"]},
 	   "embedding":{"provider":"openai","configuration":{"token":"x","model":"m"}}},
@@ -187,7 +187,7 @@ func TestValidateInstances(t *testing.T) {
 
 func TestParseInstancesKeepsEnvReferencesUnexpanded(t *testing.T) {
 	t.Setenv("MCP_TEST_PW", "resolved-secret")
-	h := Handler(nil, nil)
+	h := Handler(nil, nil, nil)
 	block := "neo4j_instances:\n  - name: prod\n    uri: neo4j+s://x\n    auth:\n      type: basic\n      username: u\n      password: ${MCP_TEST_PW}\n      api_keys:\n        - ${MCP_TEST_KEY}\n"
 	rec := post(h, "/config-ui/instances/parse", block)
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -204,7 +204,61 @@ func TestParseInstancesKeepsEnvReferencesUnexpanded(t *testing.T) {
 }
 
 func TestSchemaListsEmbeddingProviderKeys(t *testing.T) {
-	s := BuildSchema(nil, nil)
+	s := BuildSchema(nil, nil, nil)
 	assert.ElementsMatch(t, []string{"token", "model"}, s.EmbeddingProviders["openai"])
 	assert.Contains(t, s.EmbeddingProviders["bedrock-titan"], "secretAccessKey")
+}
+
+func TestCurrentSettingsNeverIncludeSecrets(t *testing.T) {
+	cfg := &config.Config{
+		URI: "bolt://db.internal:7687", Username: "neo4j", Password: "pw-SECRET-1", Database: "neo4j", ReadOnly: true, CypherMaxRows: 500,
+		TransportMode: config.TransportModeHTTP, HTTPPort: "8080", EmbeddingProvider: "openai", EmbeddingConfiguration: "token=sk-SECRET-2,model=m",
+		Instances:   []config.NeoInstance{{Name: "prod", URI: "neo4j://x", Auth: config.InstanceAuth{Type: "basic", Password: "inst-SECRET-3", APIKeys: []string{"key-SECRET-4"}}}}, // #nosec G101 -- fake secrets proving they are not exposed
+		CustomTools: nil,
+	}
+	s := BuildSchema(nil, nil, cfg)
+	require.NotNil(t, s.Current)
+	assert.Equal(t, "true", s.Current.Values["ReadOnly"])
+	assert.Equal(t, "500", s.Current.Values["CypherMaxRows"])
+	assert.Equal(t, "http", s.Current.Values["TransportMode"])
+	assert.Equal(t, "8080", s.Current.Values["HTTPPort"])
+	assert.Equal(t, "bolt://db.internal:7687", s.Current.Values["URI"])
+	assert.Equal(t, "openai", s.Current.Values["EmbeddingProvider"])
+	assert.ElementsMatch(t, []string{"Password", "EmbeddingConfiguration"}, s.Current.SecretsSet)
+	assert.Equal(t, 1, s.Current.InstanceCount)
+
+	for _, f := range config.Fields() {
+		if meta[f.Name].Type == "secret" {
+			_, present := s.Current.Values[f.Name]
+			assert.False(t, present, "secret field %q must not be in Values", f.Name)
+		}
+	}
+	raw, err := json.Marshal(s)
+	require.NoError(t, err)
+	for _, secret := range []string{"pw-SECRET-1", "sk-SECRET-2", "inst-SECRET-3", "key-SECRET-4"} {
+		assert.NotContains(t, string(raw), secret, "the schema must not contain a secret value")
+	}
+}
+
+func TestCurrentSettingsWithholdsURIWithCredentials(t *testing.T) {
+	for _, uri := range []string{"bolt://user:p4ss@db:7687", "neo4j+s://user@db.example.com"} {
+		c := BuildSchema(nil, nil, &config.Config{URI: uri}).Current
+		_, present := c.Values["URI"]
+		assert.False(t, present, uri)
+		assert.Equal(t, []string{"URI"}, c.Withheld)
+		raw, _ := json.Marshal(c)
+		assert.NotContains(t, string(raw), "p4ss")
+		assert.NotContains(t, string(raw), "user")
+	}
+	assert.Nil(t, BuildSchema(nil, nil, nil).Current, "no config, nothing to preload")
+}
+
+func TestCurrentSettingsCoverEveryNonSecretField(t *testing.T) {
+	c := currentSettings(&config.Config{})
+	for _, f := range config.Fields() {
+		if meta[f.Name].Type != "secret" {
+			_, ok := c.Values[f.Name]
+			assert.True(t, ok, "field %q is not readable from Config; Field.Name must match a Config struct field of kind string, bool or int", f.Name)
+		}
+	}
 }

@@ -58,12 +58,14 @@ type Schema struct {
 	// EmbeddingProviders maps each provider to the configuration keys it
 	// requires, for the instance editor.
 	EmbeddingProviders map[string][]string `json:"embeddingProviders"`
+	// Current is the running server's own non-secret settings, if known.
+	Current *Current `json:"current,omitempty"`
 }
 
 // BuildSchema joins config.Fields() with the UI metadata. A field without
 // metadata is a programming error caught by the package tests.
-func BuildSchema(toolList []ToolInfo, customTools []config.CustomTool) Schema {
-	s := Schema{Groups: groups, Tools: toolList, CustomTools: customTools, EmbeddingProviders: config.EmbeddingProviderRequiredKeys()}
+func BuildSchema(toolList []ToolInfo, customTools []config.CustomTool, current *config.Config) Schema {
+	s := Schema{Groups: groups, Tools: toolList, CustomTools: customTools, EmbeddingProviders: config.EmbeddingProviderRequiredKeys(), Current: currentSettings(current)}
 	if s.CustomTools == nil {
 		s.CustomTools = []config.CustomTool{}
 	}
@@ -88,12 +90,12 @@ func BuildSchema(toolList []ToolInfo, customTools []config.CustomTool) Schema {
 // Handler serves the UI. Mount it at BasePath + "/". Apart from the schema
 // and static assets, its only endpoints validate and parse custom-tool and
 // instance definitions. Instance validation receives secrets redacted.
-func Handler(toolList []ToolInfo, customTools []config.CustomTool) http.Handler {
+func Handler(toolList []ToolInfo, customTools []config.CustomTool, current *config.Config) http.Handler {
 	sub, err := fs.Sub(staticFiles, "static")
 	if err != nil {
 		panic(err)
 	}
-	schema, err := json.Marshal(BuildSchema(toolList, customTools))
+	schema, err := json.Marshal(BuildSchema(toolList, customTools, current))
 	if err != nil {
 		panic(err)
 	}
