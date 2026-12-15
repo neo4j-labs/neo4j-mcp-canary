@@ -154,3 +154,57 @@ func TestCustomToolEndpointsRejectBadInput(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/config-ui/custom-tools/validate", nil))
 	assert.NotEqual(t, http.StatusOK, rec.Code, "validate is POST only")
 }
+
+func TestValidateInstances(t *testing.T) {
+	h := Handler(nil, nil)
+	body := `[
+	  {"name":"prod","uri":"neo4j+s://x","database":"neo4j","auth":{"type":"basic","username":"u","password":"x","api_keys":["x"]},
+	   "embedding":{"provider":"openai","configuration":{"token":"x","model":"m"}}},
+	  {"name":"prod","uri":"","auth":{"type":"bearer","username":"u"}},
+	  {"name":"bad name","uri":"u","auth":{"type":"basic_passthrough"}},
+	  {"name":"mcp","uri":"u","auth":{"type":"nope"}},
+	  {"name":"emb","uri":"u","auth":{"type":"basic_passthrough"},"embedding":{"provider":"vertexai","configuration":{"model":"m"}}}
+	]`
+	rec := post(h, "/config-ui/instances/validate", body)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var res InstanceValidation
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &res))
+	require.Len(t, res.Instances, 5)
+	assert.Empty(t, res.Instances[0])
+	second := strings.Join(res.Instances[1], "|")
+	assert.Contains(t, second, "already named")
+	assert.Contains(t, second, "uri is required")
+	assert.Contains(t, second, "issuer")
+	assert.Contains(t, strings.Join(res.Instances[2], "|"), "must match")
+	fourth := strings.Join(res.Instances[3], "|")
+	assert.Contains(t, fourth, "reserved")
+	assert.Contains(t, fourth, "auth.type")
+	assert.Contains(t, strings.Join(res.Instances[4], "|"), "requires a non-empty embedding.configuration")
+
+	assert.Equal(t, http.StatusBadRequest, post(h, "/config-ui/instances/validate", "{").Code)
+	assert.Equal(t, http.StatusRequestEntityTooLarge, post(h, "/config-ui/instances/validate", strings.Repeat("a", maxBodyBytes+1)).Code)
+}
+
+func TestParseInstancesKeepsEnvReferencesUnexpanded(t *testing.T) {
+	t.Setenv("MCP_TEST_PW", "resolved-secret")
+	h := Handler(nil, nil)
+	block := "neo4j_instances:\n  - name: prod\n    uri: neo4j+s://x\n    auth:\n      type: basic\n      username: u\n      password: ${MCP_TEST_PW}\n      api_keys:\n        - ${MCP_TEST_KEY}\n"
+	rec := post(h, "/config-ui/instances/parse", block)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var list []config.NeoInstance
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
+	require.Len(t, list, 1)
+	assert.Equal(t, "${MCP_TEST_PW}", list[0].Auth.Password, "must not expand, and must not fail on an unset variable")
+	assert.Equal(t, []string{"${MCP_TEST_KEY}"}, list[0].Auth.APIKeys)
+	assert.Equal(t, "neo4j", list[0].Database)
+	assert.NotContains(t, rec.Body.String(), "resolved-secret")
+
+	assert.Equal(t, http.StatusBadRequest, post(h, "/config-ui/instances/parse", "other: 1").Code)
+	assert.Equal(t, http.StatusBadRequest, post(h, "/config-ui/instances/parse", "neo4j_instances: nope").Code)
+}
+
+func TestSchemaListsEmbeddingProviderKeys(t *testing.T) {
+	s := BuildSchema(nil, nil)
+	assert.ElementsMatch(t, []string{"token", "model"}, s.EmbeddingProviders["openai"])
+	assert.Contains(t, s.EmbeddingProviders["bedrock-titan"], "secretAccessKey")
+}

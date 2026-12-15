@@ -176,14 +176,8 @@ func ValidateInstances(instances []NeoInstance) error {
 
 	seen := make(map[string]bool, len(instances))
 	for i, inst := range instances {
-		if inst.Name == "" {
-			return fmt.Errorf("neo4j_instances[%d]: name is required", i)
-		}
-		if !instanceNamePattern.MatchString(inst.Name) {
-			return fmt.Errorf("neo4j_instances[%d]: name %q must match %s (it is used directly as a URL path segment, e.g. /%s/mcp)", i, inst.Name, instanceNamePattern.String(), inst.Name)
-		}
-		if reservedInstanceNames[inst.Name] {
-			return fmt.Errorf("neo4j_instances[%d]: name %q is reserved", i, inst.Name)
+		if msg := instanceNameProblem(inst.Name); msg != "" {
+			return fmt.Errorf("neo4j_instances[%d]: %s", i, msg)
 		}
 		if seen[inst.Name] {
 			return fmt.Errorf("neo4j_instances[%d]: duplicate instance name %q", i, inst.Name)
@@ -205,6 +199,52 @@ func ValidateInstances(instances []NeoInstance) error {
 		}
 	}
 	return nil
+}
+
+// instanceNameProblem returns why name can't be used as an instance name, or
+// "" if it can.
+func instanceNameProblem(name string) string {
+	switch {
+	case name == "":
+		return "name is required"
+	case !instanceNamePattern.MatchString(name):
+		return fmt.Sprintf("name %q must match %s (it is used directly as a URL path segment, e.g. /%s/mcp)", name, instanceNamePattern.String(), name)
+	case reservedInstanceNames[name]:
+		return fmt.Sprintf("name %q is reserved", name)
+	}
+	return ""
+}
+
+// InstanceProblems returns every problem with one instance definition,
+// without the list index or cross-instance checks (duplicate names), for
+// callers that report problems per instance.
+func InstanceProblems(inst NeoInstance) []string {
+	var out []string
+	if msg := instanceNameProblem(inst.Name); msg != "" {
+		out = append(out, msg)
+	}
+	if inst.URI == "" {
+		out = append(out, "uri is required")
+	}
+	if err := validateInstanceAuth(inst.Auth); err != nil {
+		out = append(out, err.Error())
+	}
+	if inst.Embedding != nil {
+		if err := validateEmbeddingConfig(*inst.Embedding); err != nil {
+			out = append(out, err.Error())
+		}
+	}
+	return out
+}
+
+// EmbeddingProviderRequiredKeys returns, per provider, the embedding
+// configuration keys that must be set, for building forms.
+func EmbeddingProviderRequiredKeys() map[string][]string {
+	out := make(map[string][]string, len(embeddingProviderRequiredKeys))
+	for p, keys := range embeddingProviderRequiredKeys {
+		out[string(p)] = slices.Clone(keys)
+	}
+	return out
 }
 
 func validateInstanceAuth(a InstanceAuth) error {

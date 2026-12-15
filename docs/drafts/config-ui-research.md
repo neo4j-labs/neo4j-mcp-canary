@@ -32,7 +32,6 @@ Sources: pages marked (checked) were read or searched during this work. The rest
 
 ## Out of scope for v1
 
-- Editing `neo4j_instances` (multi-instance): a list of objects. A repeater-style editor like the custom tools one is the next step.
 - Server-side validation including TLS file existence and live database connectivity (would require sending values to the server).
 - Writing the file to the server's disk.
 

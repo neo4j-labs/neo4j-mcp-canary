@@ -255,3 +255,30 @@ func TestValidateInstances(t *testing.T) {
 		})
 	}
 }
+
+func TestInstanceProblems_ReportsEveryProblem(t *testing.T) {
+	ok := NeoInstance{Name: "prod", URI: "neo4j://x", Auth: InstanceAuth{Type: InstanceAuthBasicPassthrough}}
+	if got := InstanceProblems(ok); len(got) != 0 {
+		t.Errorf("valid instance reported problems: %v", got)
+	}
+
+	got := InstanceProblems(NeoInstance{Name: "mcp", Auth: InstanceAuth{Type: InstanceAuthBearer}})
+	if len(got) != 3 {
+		t.Fatalf("want 3 problems, got %v", got)
+	}
+	for i, want := range []string{"reserved", "uri is required", "issuer"} {
+		if !strings.Contains(got[i], want) {
+			t.Errorf("problem %d = %q, want it to contain %q", i, got[i], want)
+		}
+	}
+}
+
+func TestDecodeInstancesRaw_DoesNotExpandEnvVars(t *testing.T) {
+	list, err := DecodeInstancesRaw([]any{map[string]any{"name": "a", "uri": "${NOT_SET_ANYWHERE}", "auth": map[string]any{"type": "basic_passthrough"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list[0].URI != "${NOT_SET_ANYWHERE}" || list[0].Database != "neo4j" {
+		t.Errorf("got %+v", list[0])
+	}
+}

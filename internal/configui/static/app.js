@@ -39,6 +39,8 @@ let tab = 'yaml';
 let query = '';
 const ui = {};                // name -> { root, set(), err, dot, reset }
 const sections = {};          // group id -> { root, count, collapsed }
+const ins = { items: [], sel: -1, problems: { instances: [], general: [] }, seq: 0, timer: null, ready: false, pending: false };
+const MULTI_HIDDEN = new Set(['URI', 'Username', 'Password', 'Database', 'EmbeddingProvider', 'EmbeddingConfiguration']);
 const ct = { tools: [], sel: -1, problems: { tools: [], general: [] }, seq: 0, timer: null, loaded: 0, ready: false, pending: false };
 
 const field = (n) => byName[n];
@@ -47,7 +49,11 @@ const eff = (n) => (values[n] !== undefined ? values[n] : def(field(n)));
 const test = (c) => !c || c.equals.includes(eff(c.field));
 
 function groupOf(id) { return schema.groups.find((g) => g.id === id); }
-function visible(f) { return test(groupOf(f.group).showWhen) && test(f.showWhen); }
+const multi = () => ins.items.length > 0;
+function visible(f) {
+  if (multi() && MULTI_HIDDEN.has(f.name)) return false;
+  return test(groupOf(f.group).showWhen) && test(f.showWhen);
+}
 function isSecret(f) { return f.type === 'secret'; }
 
 function setValue(name, v) {
@@ -130,12 +136,14 @@ function build(fmt, mask) {
       if (f.group !== last) { lines.push('', '# ' + groupOf(f.group).title); last = f.group; }
       lines.push(f.configKey + ': ' + yamlScalar(f, v, mask));
     }
+    if (ins.items.length) lines.push('', '# Neo4j instances (multi-instance mode)', 'neo4j_instances:', ...ins.items.flatMap((i) => instanceYaml(i, mask)));
     if (ct.tools.length) lines.push('', '# Custom tools', 'custom_tools:', ...ct.tools.flatMap(toolYaml));
     return lines.join('\n') + '\n';
   }
   if (fmt === 'json') {
     const o = {};
     for (const { f, v } of list) o[f.configKey] = isSecret(f) && mask ? MASK : typed(f, v);
+    if (ins.items.length) o.neo4j_instances = ins.items.map((i) => toServerInstance(i, mask ? 'mask' : 'real'));
     if (ct.tools.length) o.custom_tools = ct.tools.map(toServerTool);
     return JSON.stringify(o, null, 2) + '\n';
   }
@@ -154,12 +162,13 @@ function build(fmt, mask) {
   }
   if (fmt === 'client') {
     const server = {};
+    if (multi()) {
+      const servers = {};
+      for (const i of ins.items) servers[i.name || '(unnamed)'] = { url: baseUrl() + '/' + (i.name || '(unnamed)') + '/mcp' };
+      return JSON.stringify({ mcpServers: servers }, null, 2) + '\n';
+    }
     if (eff('TransportMode') === 'http') {
-      const tls = eff('HTTPTLSEnabled') === 'true';
-      let host = eff('HTTPHost');
-      if (host === '0.0.0.0' || host === '::') host = 'localhost';
-      const port = eff('HTTPPort') || (tls ? '443' : '80');
-      server.url = (tls ? 'https' : 'http') + '://' + host + ':' + port + '/mcp';
+      server.url = baseUrl() + '/mcp';
     } else {
       server.command = bin();
       const env = {};
@@ -169,6 +178,13 @@ function build(fmt, mask) {
     return JSON.stringify({ mcpServers: { neo4j: server } }, null, 2) + '\n';
   }
   return '';
+}
+
+function baseUrl() {
+  const tls = eff('HTTPTLSEnabled') === 'true';
+  let host = eff('HTTPHost');
+  if (host === '0.0.0.0' || host === '::') host = 'localhost';
+  return (tls ? 'https' : 'http') + '://' + host + ':' + (eff('HTTPPort') || (tls ? '443' : '80'));
 }
 
 const TABS = [
@@ -361,7 +377,10 @@ function update() {
     s.count.hidden = !modCount[g.id];
   }
   $('#none').hidden = anyShown;
-  renderNav(errCount, modCount, Object.keys(errors).length + customProblemCount() ? h('span', { class: 'badge err', title: 'Needs attention' }, String(Object.keys(errors).length + customProblemCount())) : null);
+  ui.TransportMode.root.querySelectorAll('input').forEach((i) => { i.disabled = multi(); });
+  const mn = $('#multi-note');
+  if (mn) mn.hidden = !multi();
+  renderNav(errCount, modCount, Object.keys(errors).length + customProblemCount() + instProblemCount() ? h('span', { class: 'badge err', title: 'Needs attention' }, String(Object.keys(errors).length + customProblemCount() + instProblemCount())) : null);
   renderStatus(errors, warnings);
   renderCustomSummary();
   renderOutput();
@@ -382,8 +401,10 @@ function renderNav(errCount, modCount, reviewBadge) {
       onclick: (e) => { e.preventDefault(); toggle(g.id, true); sections[g.id].root.scrollIntoView(); } }, h('span', {}, g.title), n));
   }
   const ctProblems = customProblemCount();
+  const inProblems = instProblemCount();
   nav.append(h('span', { class: 'sep' }));
   for (const [id, title, badge] of [
+    ['instances', 'Instances', inProblems ? h('span', { class: 'badge err', title: 'Needs attention' }, String(inProblems)) : ins.items.length ? h('span', { class: 'badge mod' }, String(ins.items.length)) : null],
     ['custom', 'Custom tools', ctProblems ? h('span', { class: 'badge err', title: 'Needs attention' }, String(ctProblems)) : ct.tools.length ? h('span', { class: 'badge mod' }, String(ct.tools.length)) : null],
     ['review', 'Review & export', reviewBadge],
   ]) {
@@ -397,7 +418,8 @@ function renderStatus(errors, warnings) {
   const st = $('#status');
   const names = Object.keys(errors);
   const cps = customProblemList();
-  const total = names.length + cps.length;
+  const ips = instProblemList();
+  const total = names.length + cps.length + ips.length;
   st.textContent = '';
   st.classList.toggle('bad', total > 0);
   if (!total) {
@@ -405,6 +427,7 @@ function renderStatus(errors, warnings) {
   } else {
     st.append(total === 1 ? '1 item needs attention' : total + ' items need attention',
       h('ul', {}, names.map((n) => h('li', {}, h('button', { type: 'button', class: 'link', onclick: () => jump(n) }, field(n).label), ': ', errors[n])),
+        ips.map((p) => h('li', {}, h('button', { type: 'button', class: 'link', onclick: () => jumpInstance(p.index) }, 'Instance ' + (p.name || '(unnamed)')), ': ', p.msg)),
         cps.map((p) => h('li', {}, h('button', { type: 'button', class: 'link', onclick: () => jumpTool(p.index) }, 'Custom tool ' + (p.name || '(unnamed)')), ': ', p.msg))));
   }
   let w = $('#warns');
@@ -428,10 +451,10 @@ function jump(name) {
 function renderOutput() {
   const t = TABS.find((x) => x.id === tab);
   $('#tabs').querySelectorAll('button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.id === tab)));
-  $('#usage').textContent = t.usage(t.file()) + (ct.tools.length && ['env', 'flags', 'client'].includes(tab)
-    ? ' Your custom tools are not included: they can only be defined in a config file.' : '');
+  $('#usage').textContent = t.usage(t.file()) + ((ct.tools.length || multi()) && ['env', 'flags'].includes(tab) || (ct.tools.length && tab === 'client')
+    ? ' Your ' + (multi() ? 'instances' + (ct.tools.length ? ' and custom tools' : '') : 'custom tools') + ' are not included: they can only be defined in a config file.' : '');
   $('#preview').textContent = build(tab, $('#mask').checked) || '(nothing set yet)';
-  const hasSecret = entries().some(({ f }) => isSecret(f));
+  const hasSecret = entries().some(({ f }) => isSecret(f)) || ins.items.some(instanceHasLiteralSecret);
   $('#secret-note').hidden = !hasSecret;
   $('#secret-note').textContent = tab === 'yaml' || tab === 'json'
     ? 'This file contains a secret in plain text. Restrict its permissions, keep it out of version control, or supply that value as an environment variable instead.'
@@ -450,7 +473,7 @@ function toast(msg) {
 
 function guard() {
   const { errors } = validate();
-  if (Object.keys(errors).length || customProblemCount()) {
+  if (Object.keys(errors).length || customProblemCount() || instProblemCount()) {
     showAllErrors = true;
     update();
     toast('Output generated with unresolved issues');
@@ -586,27 +609,42 @@ async function doImport() {
   const text = $('#import-text').value;
   if (parsed.unsupported.includes('custom_tools') || parsed.unsupported.some((k) => k.toLowerCase() === 'custom_tools')) {
     try {
-      imported = await importTools(text);
+      imported = await importBlock(text, 'custom_tools', 'custom-tools/parse', fromServerTool);
     } catch (e) {
       msg.textContent = 'Could not read custom_tools: ' + e.message;
       return;
     }
     parsed.unsupported = parsed.unsupported.filter((k) => k.toLowerCase() !== 'custom_tools');
   }
-  if (!Object.keys(next).length && !parsed.unsupported.length && !imported) {
+  let importedInst = null;
+  if (parsed.unsupported.some((k) => k.toLowerCase() === 'neo4j_instances')) {
+    try {
+      importedInst = await importBlock(text, 'neo4j_instances', 'instances/parse', fromServerInstance);
+    } catch (e) {
+      msg.textContent = 'Could not read neo4j_instances: ' + e.message;
+      return;
+    }
+    parsed.unsupported = parsed.unsupported.filter((k) => k.toLowerCase() !== 'neo4j_instances');
+  }
+  if (!Object.keys(next).length && !parsed.unsupported.length && !imported && !importedInst) {
     msg.textContent = 'No known settings found. Keys look like neo4j_uri or neo4j_read_only.';
     return;
   }
   for (const k of Object.keys(values)) delete values[k];
   Object.assign(values, next);
   if (imported) { ct.tools = imported; ct.sel = imported.length ? 0 : -1; renderCustom(); validateTools(); }
+  if (importedInst) {
+    ins.items = importedInst; ins.sel = importedInst.length ? 0 : -1;
+    if (importedInst.length) values.TransportMode = 'http';
+    renderInstances(); validateInstances();
+  }
   showAllErrors = true;
   $('#import-dlg').close();
   update();
   const notes = [];
-  if (parsed.unsupported.length) notes.push(parsed.unsupported.join(', ') + ' is not editable here and was skipped');
+  if (parsed.unsupported.length) notes.push(parsed.unsupported.join(', ') + ' was skipped');
   if (unknown.length) notes.push(unknown.length + ' unknown key' + (unknown.length > 1 ? 's' : '') + ' skipped');
-  toast('Imported ' + Object.keys(next).length + ' settings' + (imported ? ' and ' + imported.length + ' custom tools' : '') + (notes.length ? '; ' + notes.join('; ') : ''));
+  toast('Imported ' + Object.keys(next).length + ' settings' + (imported ? ', ' + imported.length + ' custom tools' : '') + (importedInst ? ', ' + importedInst.length + ' instances' : '') + (notes.length ? '; ' + notes.join('; ') : ''));
 }
 
 function trackNav() {
@@ -617,7 +655,7 @@ function trackNav() {
     requestAnimationFrame(() => {
       pending = false;
       let cur = '';
-      for (const id of [...schema.groups.map((g) => g.id), 'custom', 'review']) {
+      for (const id of [...schema.groups.map((g) => g.id), 'instances', 'custom', 'review']) {
         const s = sections[id].root;
         if (!s.hidden && s.getBoundingClientRect().top < 140) cur = id;
       }
@@ -795,23 +833,23 @@ function customChanged() {
   update();
 }
 
-async function importTools(text) {
+async function importBlock(text, key, endpoint, convert) {
   text = text.trim();
   let body;
   if (text.startsWith('{')) {
     const o = JSON.parse(text);
-    const key = Object.keys(o).find((k) => k.toLowerCase() === 'custom_tools');
-    body = JSON.stringify({ custom_tools: o[key] });
+    const k = Object.keys(o).find((x) => x.toLowerCase() === key);
+    body = JSON.stringify({ [key]: o[k] });
   } else {
     const lines = text.split(/\r?\n/);
-    const startIdx = lines.findIndex((l) => /^custom_tools\s*:/i.test(l));
+    const startIdx = lines.findIndex((l) => new RegExp('^' + key + '\\s*:', 'i').test(l));
     let endIdx = lines.findIndex((l, i) => i > startIdx && /^[A-Za-z_]/.test(l));
     if (endIdx < 0) endIdx = lines.length;
     body = lines.slice(startIdx, endIdx).join('\n');
   }
-  const res = await fetch('custom-tools/parse', { method: 'POST', body });
+  const res = await fetch(endpoint, { method: 'POST', body });
   if (!res.ok) throw new Error((await res.text()).trim());
-  return (await res.json()).map(fromServerTool);
+  return (await res.json()).map(convert);
 }
 
 function toolLabel(t, i) {
@@ -961,6 +999,265 @@ function paramCard(t, p, i, rerender) {
     h('label', { class: 'check' }, req, 'Required (the model must supply it unless a default is set)'));
 }
 
+
+/* ---------- instances (multi-instance mode) ---------- */
+
+const AUTH_TYPES = [
+  ['basic_passthrough', 'Client’s own Neo4j login (basic_passthrough)', 'Each client sends its own Neo4j username and password as HTTP Basic Auth, and the server forwards them. Nothing is stored here.'],
+  ['basic', 'Shared service account (basic)', 'The server connects with one stored account. Clients must present an API key, so keep the key list short and rotate it.'],
+  ['bearer', 'Bearer token from your identity provider (bearer)', 'The server verifies the client’s token (issuer, audience, signature, expiry) and forwards it to Neo4j.'],
+];
+const EMB_PROVIDERS = ['openai', 'azure-openai', 'vertexai', 'bedrock-titan'];
+const EMB_OPTIONAL = { openai: ['baseUrl'], vertexai: ['apiKey', 'token'] };
+const EMB_SECRET = new Set(['token', 'apiKey', 'secretAccessKey']);
+const hasRef = (v) => /\$\{[A-Za-z_][A-Za-z0-9_]*\}/.test(v);
+
+function blankInstance() {
+  return { name: '', uri: '', database: '', authType: 'basic_passthrough', username: '', password: '', apiKeysText: '', issuer: '', jwksUri: '', audience: '',
+    embOn: false, embProvider: 'openai', emb: {}, touched: false, loaded: false };
+}
+
+function fromServerInstance(i) {
+  const a = i.auth || {};
+  const e = i.embedding;
+  return { name: i.name || '', uri: i.uri || '', database: i.database && i.database !== 'neo4j' ? i.database : '', authType: a.type || 'basic_passthrough',
+    username: a.username || '', password: a.password || '', apiKeysText: (a.api_keys || []).join('\n'), issuer: a.issuer || '', jwksUri: a.jwks_uri || '', audience: a.audience || '',
+    embOn: !!e, embProvider: e ? e.provider : 'openai', emb: e ? { ...(e.configuration || {}) } : {}, touched: true, loaded: true };
+}
+
+// mode: 'real' keeps values, 'mask' hides literal secrets (${VAR} references stay visible),
+// 'redact' replaces every secret, for validation requests, so no secret is sent.
+function toServerInstance(i, mode) {
+  const sec = (v) => (!v ? v : mode === 'redact' ? 'redacted' : mode === 'mask' && !hasRef(v) ? MASK : v);
+  const o = { name: i.name, uri: i.uri };
+  if (i.database) o.database = i.database;
+  const auth = { type: i.authType };
+  if (i.authType === 'basic') {
+    if (i.username) auth.username = i.username;
+    if (i.password) auth.password = sec(i.password);
+    const keys = i.apiKeysText.split('\n').map((k) => k.trim()).filter(Boolean);
+    if (keys.length) auth.api_keys = keys.map(sec);
+  } else if (i.authType === 'bearer') {
+    if (i.issuer) auth.issuer = i.issuer;
+    if (i.jwksUri) auth.jwks_uri = i.jwksUri;
+    if (i.audience) auth.audience = i.audience;
+  }
+  o.auth = auth;
+  if (i.embOn) {
+    const conf = {};
+    for (const [k, v] of Object.entries(i.emb)) if (v !== '') conf[k] = EMB_SECRET.has(k) ? sec(v) : v;
+    o.embedding = { provider: i.embProvider, configuration: conf };
+  }
+  return o;
+}
+
+function instanceHasLiteralSecret(i) {
+  const o = toServerInstance(i, 'real');
+  const vals = [o.auth.password, ...(o.auth.api_keys || []), ...Object.entries((o.embedding || {}).configuration || {}).filter(([k]) => EMB_SECRET.has(k)).map(([, v]) => v)];
+  return vals.some((v) => v && !hasRef(v));
+}
+
+function instanceYaml(i, mask) {
+  const o = toServerInstance(i, mask ? 'mask' : 'real');
+  const q = JSON.stringify;
+  const lines = ['  - name: ' + q(o.name), '    uri: ' + q(o.uri)];
+  if (o.database) lines.push('    database: ' + q(o.database));
+  lines.push('    auth:');
+  for (const [k, v] of Object.entries(o.auth)) {
+    if (Array.isArray(v)) lines.push('      ' + k + ':', ...v.map((x) => '        - ' + q(x)));
+    else lines.push('      ' + k + ': ' + (k === 'type' ? v : q(v)));
+  }
+  if (o.embedding) {
+    lines.push('    embedding:', '      provider: ' + o.embedding.provider, '      configuration:');
+    for (const [k, v] of Object.entries(o.embedding.configuration)) lines.push('        ' + k + ': ' + q(v));
+  }
+  return lines;
+}
+
+function instProblemCount() { return ins.problems.instances.reduce((n, p) => n + (p ? p.length : 0), 0); }
+function instProblemList() {
+  return ins.problems.instances.flatMap((ps, index) => (ps || []).map((msg) => ({ index, name: (ins.items[index] || {}).name, msg })));
+}
+
+function validateInstances() {
+  clearTimeout(ins.timer);
+  const seq = ++ins.seq;
+  ins.pending = true;
+  ins.timer = setTimeout(async () => {
+    if (!ins.items.length) { ins.pending = false; ins.problems = { instances: [], general: [] }; update(); renderInstProblems(); return; }
+    try {
+      const res = await fetch('instances/validate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(ins.items.map((i) => toServerInstance(i, 'redact'))) });
+      if (!res.ok || seq !== ins.seq) return;
+      ins.problems = await res.json();
+      ins.ready = true;
+      ins.pending = false;
+    } catch { return; }
+    refreshInstSelect();
+    renderInstProblems();
+    update();
+  }, 250);
+}
+
+function instChanged() {
+  ins.items[ins.sel].touched = true;
+  refreshInstSelect();
+  updateInstUrl();
+  validateInstances();
+  update();
+}
+
+let insEls = {};
+
+function instLabel(i, idx) {
+  const bad = (ins.problems.instances[idx] || []).length ? '  ⚠' : '';
+  return (i.name || '(unnamed)') + ' — ' + i.authType + bad;
+}
+
+function refreshInstSelect() {
+  if (!insEls.sel) return;
+  [...insEls.sel.options].forEach((o, i) => { if (ins.items[i]) o.textContent = instLabel(ins.items[i], i); });
+}
+
+function updateInstUrl() {
+  if (!insEls.url) return;
+  const i = ins.items[ins.sel];
+  insEls.url.textContent = baseUrl() + '/' + (i.name || '<name>') + '/mcp';
+}
+
+function renderInstSummary() {
+  const tag = $('#in-tag');
+  tag.hidden = !ins.items.length;
+  tag.textContent = ins.items.length + (ins.items.length === 1 ? ' instance' : ' instances');
+}
+
+function renderInstProblems() {
+  if (!insEls.problems) return;
+  const i = ins.items[ins.sel];
+  const ps = i ? (ins.problems.instances[ins.sel] || []) : [];
+  insEls.problems.textContent = '';
+  insEls.problems.className = '';
+  if (!i || !(i.touched || i.loaded)) return;
+  if (ps.length) {
+    insEls.problems.className = 'ct-problems';
+    insEls.problems.append(ps.length === 1 ? '1 problem' : ps.length + ' problems', h('ul', {}, ps.map((m) => h('li', {}, m))));
+  } else if (ins.ready && !ins.pending) {
+    insEls.problems.className = 'ct-ok';
+    insEls.problems.textContent = 'This instance is valid.';
+  }
+}
+
+function selectInstance(i) { ins.sel = i; renderInstances(); }
+function jumpInstance(i) { selectInstance(i); sections.instances.root.scrollIntoView(); }
+
+function addInstance(base) {
+  ins.items.push(base || blankInstance());
+  if (ins.items.length === 1 && eff('TransportMode') !== 'http') values.TransportMode = 'http';
+  selectInstance(ins.items.length - 1);
+  validateInstances();
+  update();
+  const n = $('#in-name');
+  if (n) n.focus();
+}
+
+function renderInstances() {
+  const body = $('#in-body');
+  body.textContent = '';
+  insEls = {};
+  renderInstSummary();
+
+  if (!ins.items.length) {
+    body.append(h('div', { class: 'ct-empty' },
+      h('p', {}, 'One server, several Neo4j databases. Each instance gets its own URL (/<name>/mcp) and its own login method. Adding one switches the server to HTTP and replaces the single connection settings.'),
+      h('p', { class: 'hint' }, 'To edit instances you already have, use Import file. The running server’s instances are not loaded here because they hold resolved secrets.'),
+      h('button', { type: 'button', class: 'btn primary', onclick: () => addInstance() }, 'Add an instance')));
+    return;
+  }
+  if (ins.sel < 0 || ins.sel >= ins.items.length) ins.sel = 0;
+  const t = ins.items[ins.sel];
+
+  const sel = h('select', { id: 'in-select', 'aria-label': 'Instance', onchange: (e) => {
+    if (e.target.value === 'new') addInstance(); else selectInstance(Number(e.target.value));
+  } }, ins.items.map((x, i) => h('option', { value: String(i) }, instLabel(x, i))), h('option', { value: 'new' }, '＋ New instance…'));
+  sel.value = String(ins.sel);
+  body.append(h('div', { class: 'ct-bar' }, h('label', { for: 'in-select' }, 'Instance'), sel,
+    h('button', { type: 'button', class: 'btn', onclick: () => addInstance() }, 'New'),
+    h('button', { type: 'button', class: 'btn', onclick: () => {
+      const copy = JSON.parse(JSON.stringify(t)); copy.name = t.name ? t.name + '-copy' : ''; copy.loaded = false; copy.touched = true; addInstance(copy);
+    } }, 'Duplicate'),
+    h('button', { type: 'button', class: 'btn danger', onclick: () => {
+      if (t.loaded && !confirm('Remove ' + (t.name || 'this instance') + ' from the configuration you are building?')) return;
+      ins.items.splice(ins.sel, 1); ins.problems.instances.splice(ins.sel, 1); ins.sel = Math.min(ins.sel, ins.items.length - 1);
+      renderInstances(); validateInstances(); update();
+    } }, 'Delete')));
+  insEls.sel = sel;
+  insEls.problems = h('div', { role: 'status' });
+  body.append(insEls.problems);
+
+  const row = (label, hint, control, id) => h('div', { class: 'field' },
+    h('div', {}, h('div', { class: 'lbl' }, h('label', { for: id }, label)), h('p', { class: 'desc' }, hint || '')), h('div', { class: 'ctl' }, control));
+  const input = (id, get, set, ph, secret) => {
+    const el = h('input', { type: secret ? 'password' : 'text', id, placeholder: ph || '', autocomplete: 'off', spellcheck: 'false' });
+    el.value = get();
+    el.addEventListener('input', () => { set(el.value); instChanged(); });
+    if (!secret) return el;
+    const btn = h('button', { type: 'button', class: 'btn', onclick: () => { el.type = el.type === 'password' ? 'text' : 'password'; btn.textContent = el.type === 'password' ? 'Show' : 'Hide'; } }, 'Show');
+    return h('div', { class: 'row' }, el, btn);
+  };
+  const prop = (key) => [() => t[key], (v) => { t[key] = v; }];
+  const refTip = 'Tip: write ${VAR} to read the value from an environment variable instead of storing the secret in the file. The server will not start if that variable is unset.';
+
+  const f = h('div', {});
+  insEls.url = h('code', {});
+  f.append(
+    row('Name', 'Becomes the URL path clients connect to. Letters, digits, - and _.', h('div', {}, input('in-name', ...prop('name'), 'prod'), h('p', { class: 'hint' }, 'Clients connect at ', insEls.url)), 'in-name'),
+    row('URI', 'Bolt or neo4j URI of this database.', input('in-uri', ...prop('uri'), 'neo4j+s://prod.databases.neo4j.io'), 'in-uri'),
+    row('Database', 'Leave empty for neo4j.', input('in-db', ...prop('database'), 'neo4j'), 'in-db'));
+
+  const authDesc = h('p', { class: 'hint' }, AUTH_TYPES.find((a) => a[0] === t.authType)[2]);
+  const authSel = h('select', { id: 'in-auth', onchange: (e) => { t.authType = e.target.value; instChanged(); renderInstances(); } },
+    AUTH_TYPES.map(([v, label]) => h('option', { value: v }, label)));
+  authSel.value = t.authType;
+  f.append(row('Authentication', 'How clients prove who they are.', h('div', {}, authSel, authDesc), 'in-auth'));
+
+  if (t.authType === 'basic') {
+    f.append(
+      row('Username', 'The shared service account.', input('in-user', ...prop('username'), 'mcp_service'), 'in-user'),
+      row('Password', refTip, input('in-pass', ...prop('password'), '${NEO4J_PROD_PASSWORD}', true), 'in-pass'));
+    const keys = h('textarea', { id: 'in-keys', rows: 3, spellcheck: 'false', placeholder: '${MCP_PROD_API_KEY}' });
+    keys.value = t.apiKeysText;
+    keys.addEventListener('input', () => { t.apiKeysText = keys.value; instChanged(); });
+    f.append(row('API keys', 'One per line. A client sends one of them in the ' + (eff('HTTPAPIKeyHeaderName') || 'X-Neo4j-MCP-Api-Key') + ' header. ' + refTip, keys, 'in-keys'));
+  } else if (t.authType === 'bearer') {
+    f.append(
+      row('Issuer', 'The identity provider that signs the tokens.', input('in-iss', ...prop('issuer'), 'https://login.microsoftonline.com/xxxx/v2.0'), 'in-iss'),
+      row('JWKS URI', 'Where the provider publishes its signing keys.', input('in-jwks', ...prop('jwksUri'), 'https://login.microsoftonline.com/xxxx/discovery/v2.0/keys'), 'in-jwks'),
+      row('Audience', 'The audience claim the token must carry.', input('in-aud', ...prop('audience'), 'api://neo4j-mcp'), 'in-aud'));
+  }
+
+  const embCb = h('input', { type: 'checkbox', id: 'in-emb', role: 'switch', checked: t.embOn, onchange: (e) => { t.embOn = e.target.checked; instChanged(); renderInstances(); } });
+  f.append(row('Embeddings', 'Let set-vector-property turn text into a vector for this instance.',
+    h('label', { class: 'switch' }, embCb, h('span', { class: 'track' }), h('span', {}, t.embOn ? 'On' : 'Off')), 'in-emb'));
+  if (t.embOn) {
+    const prov = h('select', { id: 'in-prov', onchange: (e) => { t.embProvider = e.target.value; instChanged(); renderInstances(); } }, EMB_PROVIDERS.map((p) => h('option', { value: p }, p)));
+    prov.value = t.embProvider;
+    f.append(row('Provider', t.embProvider === 'openai' ? 'Called directly by this server; baseUrl can point at a local OpenAI-compatible server.' : 'Generated by Neo4j’s own GenAI plugin.', prov, 'in-prov'));
+    const required = schema.embeddingProviders[t.embProvider] || [];
+    const optional = EMB_OPTIONAL[t.embProvider] || [];
+    const known = new Set([...required, ...optional]);
+    for (const k of [...required, ...optional]) {
+      const need = t.embProvider === 'vertexai' && (k === 'apiKey' || k === 'token') ? 'One of apiKey or token is required.' : required.includes(k) ? 'Required.' : 'Optional.';
+      f.append(row(k, need + (EMB_SECRET.has(k) ? ' ' + refTip : ''),
+        input('in-e-' + k, () => t.emb[k] || '', (v) => { t.emb[k] = v; }, '', EMB_SECRET.has(k)), 'in-e-' + k));
+    }
+    const extra = Object.keys(t.emb).filter((k) => !known.has(k) && t.emb[k] !== '');
+    if (extra.length) f.append(h('p', { class: 'hint' }, 'Also kept from the imported file: ' + extra.join(', ') + '.'));
+  }
+  body.append(f);
+  updateInstUrl();
+  renderInstProblems();
+}
+
 /* ---------- boot ---------- */
 
 async function boot() {
@@ -980,6 +1277,7 @@ async function boot() {
 
   renderForm();
   if (prefs.expandAdvanced) for (const g of schema.groups) if (g.advanced) toggle(g.id, true);
+  sections.instances = { root: $('#sec-instances') };
   sections.custom = { root: $('#sec-custom') };
   sections.review = { root: $('#sec-review') };
   ct.tools = schema.customTools.map(fromServerTool);
@@ -987,6 +1285,9 @@ async function boot() {
   ct.sel = ct.tools.length ? 0 : -1;
   renderCustom();
   validateTools();
+  renderInstances();
+  const note = h('p', { class: 'hint', id: 'multi-note', hidden: true }, 'Fixed to http while instances are defined: multiple instances are served over HTTP only.');
+  ui.TransportMode.root.querySelector('.ctl').append(note);
   $('#tabs').append(...TABS.map((t) => h('button', { type: 'button', role: 'tab', 'data-id': t.id, onclick: () => { tab = t.id; update(); } }, t.label)));
   $('#search').addEventListener('input', (e) => { query = e.target.value.trim().toLowerCase(); update(); });
   $('#mask').addEventListener('change', update);
@@ -997,7 +1298,8 @@ async function boot() {
     for (const k of Object.keys(values)) delete values[k];
     touched.clear(); showAllErrors = false;
     ct.tools = schema.customTools.map(fromServerTool); ct.sel = ct.tools.length ? 0 : -1;
-    renderCustom(); validateTools();
+    ins.items = []; ins.sel = -1; ins.problems = { instances: [], general: [] };
+    renderInstances(); renderCustom(); validateTools();
     update();
     toast('Reset to defaults');
   });
