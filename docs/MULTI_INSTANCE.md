@@ -15,8 +15,8 @@ teams) without the operator running one server process per database.
 Multi-instance mode is configured **only** via the config file's
 `neo4j_instances` key — it cannot be set with an environment variable or CLI
 flag, since it's a list of objects rather than a single value (see
-[README.md's Configuration File
-section](../README.md#configuration-file)). Setting `neo4j_instances` also
+[the Configuration File
+section](CONFIGURATION.md#configuration-file)). Setting `neo4j_instances` also
 requires `neo4j_transport_mode: http` and forbids the top-level
 `neo4j_uri`/`neo4j_username`/`neo4j_password` fields — the instances list
 replaces them entirely.
@@ -167,8 +167,8 @@ provider/model against an index without writing anything. Add an
 (Running single-instance mode instead — STDIO or single-instance HTTP? The
 same feature is configured via the top-level `NEO4J_MCP_EMBEDDING_PROVIDER`/
 `NEO4J_MCP_EMBEDDING_CONFIGURATION` environment variables/CLI flags instead
-— see [README.md's Configuration
-Options](../README.md#configuration-options). The `provider`/`configuration`
+— see [the Configuration
+Options](CONFIGURATION.md#configuration-options). The `provider`/`configuration`
 table below applies identically there; `NEO4J_MCP_EMBEDDING_CONFIGURATION`
 just uses comma-separated `key=value` pairs instead of a YAML map.)
 

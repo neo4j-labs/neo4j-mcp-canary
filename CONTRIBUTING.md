@@ -91,7 +91,7 @@ neo4j_log_level: debug
 go run ./cmd/neo4j-mcp --config-file dev-config.yaml
 ```
 
-File keys are the lower-cased form of the corresponding environment variable name. Only scalar values are supported — see [README.md's Configuration File section](README.md#configuration-file) for details.
+File keys are the lower-cased form of the corresponding environment variable name. Only scalar values are supported — see the [Configuration File section of the configuration reference](docs/CONFIGURATION.md#configuration-file) for details.
 
 ### Adding or Changing a Configuration Parameter
 
