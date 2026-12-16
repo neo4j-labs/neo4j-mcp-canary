@@ -280,7 +280,7 @@ func (s *Neo4jMCPServer) StartHTTPServer() error {
 	}
 
 	if s.config.ConfigUIEnabled {
-		handler = s.withConfigUI(handler)
+		handler = s.withConfigUI(handler, fmt.Sprintf("%s://%s%s/", protocol, addr, configui.BasePath))
 	}
 
 	// Wrap handler with middleware and create HTTP server
@@ -353,7 +353,7 @@ func (s *Neo4jMCPServer) StartHTTPServer() error {
 // kept outside the MCP middleware chain on purpose: the UI serves only static
 // assets and the settings schema, so it needs none of the MCP auth, CORS or
 // path rules.
-func (s *Neo4jMCPServer) withConfigUI(mcpHandler http.Handler) http.Handler {
+func (s *Neo4jMCPServer) withConfigUI(mcpHandler http.Handler, uiURL string) http.Handler {
 	deps := s.buildToolDependencies()
 	var toolList []configui.ToolInfo
 	for _, d := range s.builtinToolsDefs(deps) {
@@ -368,7 +368,7 @@ func (s *Neo4jMCPServer) withConfigUI(mcpHandler http.Handler) http.Handler {
 	mux.Handle(configui.BasePath+"/", ui)
 	mux.Handle("/", mcpHandler)
 
-	slog.Info("Configuration UI enabled", "path", configui.BasePath)
+	slog.Info("Configuration UI available: open this URL in a browser", "config_ui_url", uiURL)
 	return mux
 }
 

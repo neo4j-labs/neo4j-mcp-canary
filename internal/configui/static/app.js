@@ -50,6 +50,7 @@ const test = (c) => !c || c.equals.includes(eff(c.field));
 
 function groupOf(id) { return schema.groups.find((g) => g.id === id); }
 const multi = () => ins.items.length > 0;
+const showMulti = () => multi() || eff('TransportMode') === 'http';
 function visible(f) {
   if (multi() && MULTI_HIDDEN.has(f.name)) return false;
   return test(groupOf(f.group).showWhen) && test(f.showWhen);
@@ -136,7 +137,7 @@ function build(fmt, mask) {
       if (f.group !== last) { lines.push('', '# ' + groupOf(f.group).title); last = f.group; }
       lines.push(f.configKey + ': ' + yamlScalar(f, v, mask));
     }
-    if (ins.items.length) lines.push('', '# Neo4j instances (multi-instance mode)', 'neo4j_instances:', ...ins.items.flatMap((i) => instanceYaml(i, mask)));
+    if (ins.items.length) lines.push('', '# Multi-server mode', 'neo4j_instances:', ...ins.items.flatMap((i) => instanceYaml(i, mask)));
     if (ct.tools.length) lines.push('', '# Custom tools', 'custom_tools:', ...ct.tools.flatMap(toolYaml));
     return lines.join('\n') + '\n';
   }
@@ -389,6 +390,7 @@ function update() {
   ui.TransportMode.root.querySelectorAll('input').forEach((i) => { i.disabled = multi(); });
   const mn = $('#multi-note');
   if (mn) mn.hidden = !multi();
+  sections.instances.root.hidden = !showMulti();
   renderNav(errCount, modCount, Object.keys(errors).length + customProblemCount() + instProblemCount() ? h('span', { class: 'badge err', title: 'Needs attention' }, String(Object.keys(errors).length + customProblemCount() + instProblemCount())) : null);
   renderStatus(errors, warnings);
   renderCustomSummary();
@@ -414,10 +416,10 @@ function renderNav(errCount, modCount, reviewBadge) {
   const inProblems = instProblemCount();
   nav.append(h('span', { class: 'sep' }));
   for (const [id, title, badge] of [
-    ['instances', 'Instances', inProblems ? h('span', { class: 'badge err', title: 'Needs attention' }, String(inProblems)) : ins.items.length ? h('span', { class: 'badge mod' }, String(ins.items.length)) : null],
+    showMulti() ? ['instances', 'Multi-server', inProblems ? h('span', { class: 'badge err', title: 'Needs attention' }, String(inProblems)) : ins.items.length ? h('span', { class: 'badge mod' }, String(ins.items.length)) : null] : null,
     ['custom', 'Custom tools', ctProblems ? h('span', { class: 'badge err', title: 'Needs attention' }, String(ctProblems)) : ct.tools.length ? h('span', { class: 'badge mod' }, String(ct.tools.length)) : null],
     ['review', 'Review & export', reviewBadge],
-  ]) {
+  ].filter(Boolean)) {
     nav.append(h('a', { href: '#sec-' + id, 'data-id': id, 'aria-current': id === activeId ? 'true' : false,
       onclick: (e) => { e.preventDefault(); sections[id].root.scrollIntoView(); } }, h('span', {}, title), badge));
   }
@@ -440,7 +442,7 @@ function renderStatus(errors, warnings) {
   } else {
     st.append(total === 1 ? '1 item needs attention' : total + ' items need attention',
       h('ul', {}, names.map((n) => h('li', {}, h('button', { type: 'button', class: 'link', onclick: () => jump(n) }, field(n).label), ': ', errors[n])),
-        ips.map((p) => h('li', {}, h('button', { type: 'button', class: 'link', onclick: () => jumpInstance(p.index) }, 'Instance ' + (p.name || '(unnamed)')), ': ', p.msg)),
+        ips.map((p) => h('li', {}, h('button', { type: 'button', class: 'link', onclick: () => jumpInstance(p.index) }, 'Server ' + (p.name || '(unnamed)')), ': ', p.msg)),
         cps.map((p) => h('li', {}, h('button', { type: 'button', class: 'link', onclick: () => jumpTool(p.index) }, 'Custom tool ' + (p.name || '(unnamed)')), ': ', p.msg))));
   }
   let w = $('#warns');
@@ -465,7 +467,7 @@ function renderOutput() {
   const t = TABS.find((x) => x.id === tab);
   $('#tabs').querySelectorAll('button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.id === tab)));
   $('#usage').textContent = t.usage(t.file()) + ((ct.tools.length || multi()) && ['env', 'flags'].includes(tab) || (ct.tools.length && tab === 'client')
-    ? ' Your ' + (multi() ? 'instances' + (ct.tools.length ? ' and custom tools' : '') : 'custom tools') + ' are not included: they can only be defined in a config file.' : '');
+    ? ' Your ' + (multi() ? 'servers' + (ct.tools.length ? ' and custom tools' : '') : 'custom tools') + ' are not included: they can only be defined in a config file.' : '');
   $('#preview').textContent = build(tab, $('#mask').checked) || '(nothing set yet)';
   const hasSecret = entries().some(({ f }) => isSecret(f)) || ins.items.some(instanceHasLiteralSecret);
   $('#secret-note').hidden = !hasSecret;
@@ -657,7 +659,7 @@ async function doImport() {
   const notes = [];
   if (parsed.unsupported.length) notes.push(parsed.unsupported.join(', ') + ' was skipped');
   if (unknown.length) notes.push(unknown.length + ' unknown key' + (unknown.length > 1 ? 's' : '') + ' skipped');
-  toast('Imported ' + Object.keys(next).length + ' settings' + (imported ? ', ' + imported.length + ' custom tools' : '') + (importedInst ? ', ' + importedInst.length + ' instances' : '') + (notes.length ? '; ' + notes.join('; ') : ''));
+  toast('Imported ' + Object.keys(next).length + ' settings' + (imported ? ', ' + imported.length + ' custom tools' : '') + (importedInst ? ', ' + importedInst.length + ' servers' : '') + (notes.length ? '; ' + notes.join('; ') : ''));
 }
 
 function trackNav() {
@@ -1052,7 +1054,7 @@ function renderLoaded() {
   const notes = [];
   if (cur.secretsSet && cur.secretsSet.length) notes.push('Secrets are never loaded. Set on the server, so enter again if needed: ' + cur.secretsSet.map(label).join(', ') + '.');
   if (cur.withheld && cur.withheld.length) notes.push(cur.withheld.map(label).join(', ') + ' was not loaded because it contains credentials.');
-  if (cur.instanceCount) notes.push('This server has ' + cur.instanceCount + ' instance' + (cur.instanceCount === 1 ? '' : 's') + '. They hold secrets, so use Import file to edit them.');
+  if (cur.instanceCount) notes.push('This server has ' + cur.instanceCount + ' server' + (cur.instanceCount === 1 ? '' : 's') + ' in multi-server mode. They hold secrets, so use Import file to edit them.');
   el.append(h('div', { class: 'grow' },
     h('strong', {}, loadedCount ? 'Started from the running server: ' + loadedCount + ' setting' + (loadedCount === 1 ? '' : 's') + ' differ from the defaults.' : 'Started from the running server: every setting is at its default.'),
     notes.map((n) => h('p', {}, n))),
@@ -1193,7 +1195,7 @@ function updateInstUrl() {
 function renderInstSummary() {
   const tag = $('#in-tag');
   tag.hidden = !ins.items.length;
-  tag.textContent = ins.items.length + (ins.items.length === 1 ? ' instance' : ' instances');
+  tag.textContent = ins.items.length + (ins.items.length === 1 ? ' server' : ' servers');
 }
 
 function renderInstProblems() {
@@ -1208,7 +1210,7 @@ function renderInstProblems() {
     insEls.problems.append(ps.length === 1 ? '1 problem' : ps.length + ' problems', h('ul', {}, ps.map((m) => h('li', {}, m))));
   } else if (ins.ready && !ins.pending) {
     insEls.problems.className = 'ct-ok';
-    insEls.problems.textContent = 'This instance is valid.';
+    insEls.problems.textContent = 'This server is valid.';
   }
 }
 
@@ -1233,25 +1235,25 @@ function renderInstances() {
 
   if (!ins.items.length) {
     body.append(h('div', { class: 'ct-empty' },
-      h('p', {}, 'One server, several Neo4j databases. Each instance gets its own URL (/<name>/mcp) and its own login method. Adding one switches the server to HTTP and replaces the single connection settings.'),
-      h('p', { class: 'hint' }, 'To edit instances you already have, use Import file. The running server’s instances are not loaded here because they hold resolved secrets.'),
-      h('button', { type: 'button', class: 'btn primary', onclick: () => addInstance() }, 'Add an instance')));
+      h('p', {}, 'One MCP server, several Neo4j databases. Each server you add gets its own URL (/<name>/mcp) and its own login method, and replaces the single connection settings.'),
+      h('p', { class: 'hint' }, 'To edit servers you already have, use Import file. The multi-server definitions of the running server are not loaded here because they hold resolved secrets.'),
+      h('button', { type: 'button', class: 'btn primary', onclick: () => addInstance() }, 'Add a server')));
     return;
   }
   if (ins.sel < 0 || ins.sel >= ins.items.length) ins.sel = 0;
   const t = ins.items[ins.sel];
 
-  const sel = h('select', { id: 'in-select', 'aria-label': 'Instance', onchange: (e) => {
+  const sel = h('select', { id: 'in-select', 'aria-label': 'Server', onchange: (e) => {
     if (e.target.value === 'new') addInstance(); else selectInstance(Number(e.target.value));
-  } }, ins.items.map((x, i) => h('option', { value: String(i) }, instLabel(x, i))), h('option', { value: 'new' }, '＋ New instance…'));
+  } }, ins.items.map((x, i) => h('option', { value: String(i) }, instLabel(x, i))), h('option', { value: 'new' }, '＋ New server…'));
   sel.value = String(ins.sel);
-  body.append(h('div', { class: 'ct-bar' }, h('label', { for: 'in-select' }, 'Instance'), sel,
+  body.append(h('div', { class: 'ct-bar' }, h('label', { for: 'in-select' }, 'Server'), sel,
     h('button', { type: 'button', class: 'btn', onclick: () => addInstance() }, 'New'),
     h('button', { type: 'button', class: 'btn', onclick: () => {
       const copy = JSON.parse(JSON.stringify(t)); copy.name = t.name ? t.name + '-copy' : ''; copy.loaded = false; copy.touched = true; addInstance(copy);
     } }, 'Duplicate'),
     h('button', { type: 'button', class: 'btn danger', onclick: () => {
-      if (t.loaded && !confirm('Remove ' + (t.name || 'this instance') + ' from the configuration you are building?')) return;
+      if (t.loaded && !confirm('Remove ' + (t.name || 'this server') + ' from the configuration you are building?')) return;
       ins.items.splice(ins.sel, 1); ins.problems.instances.splice(ins.sel, 1); ins.sel = Math.min(ins.sel, ins.items.length - 1);
       renderInstances(); validateInstances(); update();
     } }, 'Delete')));
@@ -1301,7 +1303,7 @@ function renderInstances() {
   }
 
   const embCb = h('input', { type: 'checkbox', id: 'in-emb', role: 'switch', checked: t.embOn, onchange: (e) => { t.embOn = e.target.checked; instChanged(); renderInstances(); } });
-  f.append(row('Embeddings', 'Let set-vector-property turn text into a vector for this instance.',
+  f.append(row('Embeddings', 'Let set-vector-property turn text into a vector for this server.',
     h('label', { class: 'switch' }, embCb, h('span', { class: 'track' }), h('span', {}, t.embOn ? 'On' : 'Off')), 'in-emb'));
   if (t.embOn) {
     const prov = h('select', { id: 'in-prov', onchange: (e) => { t.embProvider = e.target.value; instChanged(); renderInstances(); } }, EMB_PROVIDERS.map((p) => h('option', { value: p }, p)));
@@ -1352,7 +1354,7 @@ async function boot() {
   renderCustom();
   validateTools();
   renderInstances();
-  const note = h('p', { class: 'hint', id: 'multi-note', hidden: true }, 'Fixed to http while instances are defined: multiple instances are served over HTTP only.');
+  const note = h('p', { class: 'hint', id: 'multi-note', hidden: true }, 'Fixed to http while servers are defined in Multi-server: they are served over HTTP only.');
   ui.TransportMode.root.querySelector('.ctl').append(note);
   $('#tabs').append(...TABS.map((t) => h('button', { type: 'button', role: 'tab', 'data-id': t.id, onclick: () => { tab = t.id; update(); } }, t.label)));
   $('#search').addEventListener('input', (e) => { query = e.target.value.trim().toLowerCase(); update(); });
