@@ -7,7 +7,7 @@ The server supports two transport modes:
 - **STDIO** (default): For desktop clients (Claude Desktop, VSCode)
 - **HTTP**: For web-based clients and multi-tenant scenarios
 
-See [README.md](../README.md#transport-modes) for more details on transport modes.
+See [HTTP mode](HTTP_MODE.md#mcp-transport-modes) for more details on transport modes.
 
 ## Environment Variables
 
@@ -120,7 +120,7 @@ export NEO4J_SCHEMA_SAMPLE_SIZE="100"       # Default: 100
 
 ### Per-request tool selection
 
-By default, an HTTP client sees every statically-enabled tool (see `NEO4J_MCP_ENABLED_TOOLS` / `NEO4J_MCP_ENABLED_TOOL_CATEGORIES` in the main [README](../README.md#selecting-which-tools-are-exposed)). A client can narrow that set for a single request by sending one or both of these headers (names configurable via `NEO4J_MCP_HTTP_TOOLS_HEADER_NAME` / `NEO4J_MCP_HTTP_TOOL_CATEGORIES_HEADER_NAME`):
+By default, an HTTP client sees every statically-enabled tool (see `NEO4J_MCP_ENABLED_TOOLS` / `NEO4J_MCP_ENABLED_TOOL_CATEGORIES` in the [Tools reference](TOOLS.md#selecting-which-tools-are-exposed)). A client can narrow that set for a single request by sending one or both of these headers (names configurable via `NEO4J_MCP_HTTP_TOOLS_HEADER_NAME` / `NEO4J_MCP_HTTP_TOOL_CATEGORIES_HEADER_NAME`):
 
 - `X-MCP-Tools` — comma-separated tool names, e.g. `read-cypher,get-schema`
 - `X-MCP-Tool-Categories` — comma-separated categories (`cypher`, `gds`, `feedback`, `search`, `graph`, `traversal`, `patterns`), e.g. `gds`
@@ -437,6 +437,6 @@ Configuration instructions for other MCP clients will be added here as they beco
 
 ## Need Help?
 
-- Check the main [README](../README.md) for general information
+- Check the main [README](../README.md) and the [Configuration reference](CONFIGURATION.md) for general information
 - See [CONTRIBUTING](../CONTRIBUTING.md) for development and testing
 - Open an issue at https://github.com/neo4j-labs/neo4j-mcp-canary/issues

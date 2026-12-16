@@ -7,7 +7,7 @@ a CRM graph. Because the statement is written by you and values are bound as
 Cypher parameters, the model never writes or edits Cypher.
 
 Custom tools are configured only through the config file (see
-[Configuration File](../README.md#configuration-file)), under the top-level
+[Configuration File](CONFIGURATION.md#configuration-file)), under the top-level
 `custom_tools` key. They apply to every transport and, in multi-instance HTTP
 mode, to every instance.
 
