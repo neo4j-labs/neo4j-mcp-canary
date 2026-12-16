@@ -1,7 +1,0 @@
-kind: Added
-body: >-
-  The configuration web UI now starts from the settings the running server uses, so you edit the current
-  configuration instead of starting blank. Secrets (the password and the embedding provider settings) and
-  URIs that contain credentials are never sent to the page, and instances are not preloaded. A banner shows
-  what was loaded and offers Start from defaults; a Settings switch turns it off.
-time: 2026-12-15T20:00:00.000000+00:00

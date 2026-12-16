@@ -1,8 +1,0 @@
-kind: Added
-body: >-
-  The configuration web UI can now edit `neo4j_instances` for multi-instance mode. An Instances section
-  lets you add, duplicate and delete instances, shows only the fields each authentication type uses,
-  supports per-instance embedding providers and `${VAR}` secret references, validates with the server's own
-  rules, and exports the result in the config file. Existing instances are loaded through Import file,
-  never from the running server.
-time: 2026-12-15T18:00:00.000000+00:00
